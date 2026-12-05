@@ -1,12 +1,19 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../models/now_playing.dart';
 import '../state/remote_controller.dart';
 import '../theme.dart';
 
-/// Now-playing card: current app, title/show, play state and a REAL
-/// timeline slider (position/duration from the Apple TV; drag to seek via
-/// set_position). Hidden when nothing is playing.
+/// Now-playing card: current app, title/show, play state and a timeline
+/// slider that feels like YouTube's scrubber:
+///  - the thumb advances SMOOTHLY (locally interpolated every second between
+///    the 4 s polls instead of jumping);
+///  - big grabbable thumb + tall touch target;
+///  - while dragging, a large time preview shows the seek target;
+///  - the seek itself fires on release (like YouTube).
+/// Hidden when nothing is playing.
 class NowPlayingCard extends StatefulWidget {
   final RemoteController controller;
 
@@ -19,12 +26,61 @@ class NowPlayingCard extends StatefulWidget {
 class _NowPlayingCardState extends State<NowPlayingCard> {
   double? _dragValue;
 
+  // Local interpolation between 4 s polls so the thumb glides like YouTube.
+  Timer? _ticker;
+  int _basePosition = 0;
+  DateTime _baseAt = DateTime.now();
+  int? _lastSeenPosition;
+  String? _lastSeenTitle;
+
+  @override
+  void initState() {
+    super.initState();
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      final np = widget.controller.nowPlaying;
+      if (mounted &&
+          _dragValue == null &&
+          np != null &&
+          np.isPlaying &&
+          np.hasTimeline) {
+        setState(() {}); // re-render with the advanced position
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    super.dispose();
+  }
+
+  int _displayPosition(NowPlaying np) {
+    if (_dragValue != null) return _dragValue!.round();
+    final elapsed =
+        np.isPlaying ? DateTime.now().difference(_baseAt).inSeconds : 0;
+    return (_basePosition + elapsed).clamp(0, np.totalTime ?? 1 << 31);
+  }
+
   @override
   Widget build(BuildContext context) {
     final np = widget.controller.nowPlaying;
     if (np == null || (np.title == null && np.appName == null)) {
       return const SizedBox.shrink();
     }
+
+    // New poll data arrived (and the user isn't dragging) -> re-anchor the
+    // local interpolation to the authoritative position.
+    if (_dragValue == null &&
+        (np.position != _lastSeenPosition || np.title != _lastSeenTitle)) {
+      _lastSeenPosition = np.position;
+      _lastSeenTitle = np.title;
+      _basePosition = np.position ?? 0;
+      _baseAt = DateTime.now();
+    }
+
+    final total = (np.totalTime ?? 1).toDouble();
+    final display = _displayPosition(np).toDouble().clamp(0.0, total);
+    final dragging = _dragValue != null;
 
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
@@ -82,32 +138,49 @@ class _NowPlayingCardState extends State<NowPlayingCard> {
               style: const TextStyle(color: AppColors.textDim, fontSize: 12.5),
             ),
           if (np.hasTimeline) ...[
-            SliderTheme(
-              data: SliderTheme.of(context).copyWith(
-                trackHeight: 2.5,
-                thumbShape:
-                    const RoundSliderThumbShape(enabledThumbRadius: 7),
-                overlayShape:
-                    const RoundSliderOverlayShape(overlayRadius: 14),
-                activeTrackColor: AppColors.accent,
-                inactiveTrackColor: AppColors.buttonPressed,
-                thumbColor: AppColors.accent,
+            // Big seek-target preview while dragging (YouTube-style).
+            if (dragging)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Center(
+                  child: Text(
+                    NowPlaying.formatSeconds(display.round()),
+                    style: const TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.accent,
+                    ),
+                  ),
+                ),
               ),
-              child: Slider(
-                value: (_dragValue ??
-                        (np.position ?? 0).toDouble())
-                    .clamp(0.0, (np.totalTime ?? 1).toDouble()),
-                min: 0,
-                max: (np.totalTime ?? 1).toDouble(),
-                onChanged: (v) {
-                  widget.controller.seekDragActive = true;
-                  setState(() => _dragValue = v);
-                },
-                onChangeEnd: (v) async {
-                  setState(() => _dragValue = null);
-                  widget.controller.seekDragActive = false;
-                  await widget.controller.seekTo(v.round());
-                },
+            SizedBox(
+              height: 44, // tall touch target — easy to grab like YouTube
+              child: SliderTheme(
+                data: SliderTheme.of(context).copyWith(
+                  trackHeight: 3,
+                  thumbShape:
+                      const RoundSliderThumbShape(enabledThumbRadius: 9),
+                  overlayShape:
+                      const RoundSliderOverlayShape(overlayRadius: 20),
+                  activeTrackColor: AppColors.accent,
+                  inactiveTrackColor: AppColors.buttonPressed,
+                  thumbColor: AppColors.accent,
+                  overlayColor: AppColors.accent.withValues(alpha: 0.15),
+                ),
+                child: Slider(
+                  value: display.clamp(0.0, total),
+                  min: 0,
+                  max: total,
+                  onChanged: (v) {
+                    widget.controller.seekDragActive = true;
+                    setState(() => _dragValue = v);
+                  },
+                  onChangeEnd: (v) async {
+                    setState(() => _dragValue = null);
+                    widget.controller.seekDragActive = false;
+                    await widget.controller.seekTo(v.round());
+                  },
+                ),
               ),
             ),
             Padding(
@@ -116,10 +189,12 @@ class _NowPlayingCardState extends State<NowPlayingCard> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    NowPlaying.formatSeconds(
-                        (_dragValue ?? (np.position ?? 0).toDouble()).round()),
-                    style:
-                        const TextStyle(color: AppColors.textDim, fontSize: 11),
+                    NowPlaying.formatSeconds(display.round()),
+                    style: TextStyle(
+                      color: dragging ? AppColors.accent : AppColors.textDim,
+                      fontSize: 11,
+                      fontWeight: dragging ? FontWeight.w600 : FontWeight.w400,
+                    ),
                   ),
                   Text(
                     NowPlaying.formatSeconds(np.totalTime ?? 0),
