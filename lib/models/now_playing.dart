@@ -9,6 +9,7 @@ class NowPlaying {
   final String? state; // Playing / Paused / Idle / Loading ...
   final int? position; // seconds
   final int? totalTime; // seconds
+  final String? pictureUrl; // cover art (Home Assistant media proxy)
 
   const NowPlaying({
     this.appName,
@@ -20,6 +21,7 @@ class NowPlaying {
     this.state,
     this.position,
     this.totalTime,
+    this.pictureUrl,
   });
 
   factory NowPlaying.fromMap(Map<String, dynamic> map) => NowPlaying(

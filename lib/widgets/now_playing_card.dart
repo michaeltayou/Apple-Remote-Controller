@@ -121,22 +121,48 @@ class _NowPlayingCardState extends State<NowPlayingCard> {
               ),
             ],
           ),
-          if (np.title != null) ...[
-            const SizedBox(height: 6),
-            Text(
-              np.title!,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-            ),
-          ],
-          if (np.subtitle != null)
-            Text(
-              np.subtitle!,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: AppColors.textDim, fontSize: 12.5),
-            ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              if (np.pictureUrl != null) ...[
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.network(
+                    np.pictureUrl!,
+                    headers: widget.controller.haAuthHeaders,
+                    width: 48,
+                    height: 48,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                  ),
+                ),
+                const SizedBox(width: 10),
+              ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (np.title != null)
+                      Text(
+                        np.title!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 15, fontWeight: FontWeight.w600),
+                      ),
+                    if (np.subtitle != null)
+                      Text(
+                        np.subtitle!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            color: AppColors.textDim, fontSize: 12.5),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
           if (np.hasTimeline) ...[
             // Big seek-target preview while dragging (YouTube-style).
             if (dragging)

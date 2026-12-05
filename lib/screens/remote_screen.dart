@@ -5,6 +5,7 @@ import '../state/remote_controller.dart';
 import '../theme.dart';
 import '../widgets/apps_sheet.dart';
 import '../widgets/dpad.dart';
+import '../widgets/ha_settings_dialog.dart';
 import '../widgets/keyboard_sheet.dart';
 import '../widgets/now_playing_card.dart';
 import '../widgets/remote_circle_button.dart';
@@ -307,10 +308,16 @@ class _Header extends StatelessWidget {
           tooltip: 'Device options',
           iconColor: AppColors.text,
           onSelected: (value) {
+            if (value == 'ha') {
+              showHaSettingsDialog(
+                  context, context.read<RemoteController>());
+            }
             if (value == 'switch') onSwitchDevice();
             if (value == 'unpair') onUnpair();
           },
           itemBuilder: (context) => const [
+            PopupMenuItem(
+                value: 'ha', child: Text('Home Assistant setup…')),
             PopupMenuItem(value: 'switch', child: Text('Switch Device')),
             PopupMenuItem(value: 'unpair', child: Text('Unpair this Apple TV')),
           ],

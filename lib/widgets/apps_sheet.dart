@@ -155,6 +155,21 @@ class _AppsSheetState extends State<_AppsSheet> {
     );
   }
 
+  Future<void> _launchViaHa(String sourceName) async {
+    if (_launching != null) return;
+    setState(() => _launching = sourceName);
+    final ok = await widget.controller.haLaunchApp(sourceName);
+    if (!mounted) return;
+    Navigator.of(context).pop();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(ok
+            ? 'Launching $sourceName on the Apple TV…'
+            : 'Home Assistant could not launch $sourceName.'),
+      ),
+    );
+  }
+
   Future<void> _launch(String name, String bundleId) async {
     if (_launching != null || bundleId.trim().isEmpty) return;
     setState(() => _launching = bundleId.trim());
@@ -257,9 +272,32 @@ class _AppsSheetState extends State<_AppsSheet> {
   }
 
   Widget _fallback() {
+    final haApps = widget.controller.haSourceList;
     return ListView(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       children: [
+        if (haApps.isNotEmpty) ...[
+          const Text(
+            'Your apps (live from Home Assistant)',
+            style: TextStyle(color: AppColors.textDim, fontSize: 13),
+          ),
+          const SizedBox(height: 10),
+          GridView.count(
+            crossAxisCount: 3,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: 1.1,
+            children: [
+              for (final name in haApps)
+                _haAppTile(name),
+            ],
+          ),
+          const SizedBox(height: 16),
+          const Divider(color: AppColors.button),
+          const SizedBox(height: 8),
+        ],
         const Text(
           "Your tvOS version no longer shares the installed-app list. "
           "Run detection once: the app briefly opens each known app on the "
@@ -405,6 +443,45 @@ class _AppsSheetState extends State<_AppsSheet> {
     });
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Added $name to your apps.')),
+    );
+  }
+
+  Widget _haAppTile(String name) {
+    final launching = _launching == name;
+    return Material(
+      color: AppColors.button,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        splashColor: Colors.white.withValues(alpha: 0.12),
+        onTap: (launching || _detecting) ? null : () => _launchViaHa(name),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (launching)
+              const SizedBox(
+                width: 26,
+                height: 26,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: AppColors.accent,
+                ),
+              )
+            else
+              const Icon(Icons.apps, color: AppColors.text, size: 28),
+            const SizedBox(height: 6),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Text(
+                name,
+                textAlign: TextAlign.center,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12, color: AppColors.text),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

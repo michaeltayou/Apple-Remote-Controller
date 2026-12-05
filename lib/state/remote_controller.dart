@@ -8,6 +8,7 @@ import '../models/apple_tv_app.dart';
 import '../models/apple_tv_device.dart';
 import '../models/now_playing.dart';
 import '../services/atv_service.dart';
+import '../services/ha_service.dart';
 
 enum AtvStatus { initial, scanning, idle, pairing, connecting, connected }
 
@@ -58,6 +59,7 @@ class RemoteController extends ChangeNotifier {
   Future<void> _init() async {
     final prefs = await SharedPreferences.getInstance();
     powerState = prefs.getString(_kPowerStateKey);
+    await _loadHaConfig();
     await _requestPermissions();
     // Scan first: pyatv needs a fresh scan config (services/ports) to
     // connect; the credential storage only supplies the credentials.
@@ -304,6 +306,107 @@ class RemoteController extends ChangeNotifier {
   /// device switch ends the session.
   bool get hasSession => connectedDevice != null;
 
+  // ------------------------------------------------------------ Home Assistant
+
+  /// Optional HA integration: an always-on source of truth for power state,
+  /// the current app (hidden by tvOS 27), the switchable app list and
+  /// now-playing metadata. Config lives on the phone only (never in git).
+  final HaService ha = HaService();
+  bool _haActive = false;
+  Timer? _haTimer;
+  List<String> haSourceList = const [];
+
+  static const _kHaUrlKey = 'ha_base_url';
+  static const _kHaTokenKey = 'ha_token';
+  static const _kHaEntityKey = 'ha_entity_id';
+
+  bool get haConfigured => ha.configured;
+  bool get haActive => _haActive;
+
+  Future<void> _loadHaConfig() async {
+    final prefs = await SharedPreferences.getInstance();
+    // Keep the built-in URL/entity defaults when nothing was saved yet.
+    ha.baseUrl = prefs.getString(_kHaUrlKey) ?? ha.baseUrl;
+    ha.token = prefs.getString(_kHaTokenKey) ?? ha.token;
+    ha.entityId = prefs.getString(_kHaEntityKey) ?? ha.entityId;
+    if (ha.configured) _startHaPolling();
+  }
+
+  Future<void> setHaConfig({
+    required String baseUrl,
+    required String token,
+    required String entityId,
+  }) async {
+    var url = baseUrl.trim();
+    if (url.isNotEmpty && !url.startsWith('http')) url = 'http://$url';
+    if (url.endsWith('/')) url = url.substring(0, url.length - 1);
+    ha.baseUrl = url;
+    ha.token = token.trim();
+    ha.entityId = entityId.trim();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kHaUrlKey, ha.baseUrl);
+    await prefs.setString(_kHaTokenKey, ha.token);
+    await prefs.setString(_kHaEntityKey, ha.entityId);
+    _haTimer?.cancel();
+    _haTimer = null;
+    _haActive = false;
+    if (ha.configured) _startHaPolling();
+    notifyListeners();
+  }
+
+  void _startHaPolling() {
+    _haTimer?.cancel();
+    _pollHa();
+    _haTimer = Timer.periodic(const Duration(seconds: 5), (_) => _pollHa());
+  }
+
+  Future<void> _pollHa() async {
+    final state = await ha.fetchState();
+    if (state == null) {
+      if (_haActive) {
+        _haActive = false;
+        notifyListeners();
+      }
+      return;
+    }
+    _haActive = true;
+    haSourceList = state.sourceList;
+
+    // Power truth from HA (it watches the TV 24/7).
+    final power = state.isOff ? 'off' : 'on';
+    if (powerState != power) {
+      await _setPowerState(power);
+    }
+
+    // Rich now-playing from HA (includes the current app name).
+    if (!seekDragActive) {
+      nowPlaying = NowPlaying(
+        appName: state.appName,
+        appBundleId: state.appId,
+        title: state.title,
+        artist: state.artist,
+        state: switch (state.state) {
+          'playing' => 'Playing',
+          'paused' => 'Paused',
+          'idle' => 'Idle',
+          'off' || 'standby' => 'Off',
+          _ => state.state,
+        },
+        position: state.position?.round(),
+        totalTime: state.duration?.round(),
+        pictureUrl:
+            state.picturePath != null ? ha.pictureUrl(state.picturePath!) : null,
+      );
+    }
+    notifyListeners();
+  }
+
+  /// Launch an app by its HA source name (works for every app HA lists).
+  Future<bool> haLaunchApp(String sourceName) => ha.selectSource(sourceName);
+
+  /// Headers for loading HA media-proxy artwork.
+  Map<String, String> get haAuthHeaders => ha.authHeaders;
+
   // ------------------------------------------------------------ now playing
 
   NowPlaying? nowPlaying;
@@ -324,6 +427,7 @@ class RemoteController extends ChangeNotifier {
 
   Future<void> _fetchNowPlaying() async {
     if (status != AtvStatus.connected) return;
+    if (_haActive) return; // HA is the richer source while reachable
     try {
       final info = await service.nowPlaying();
       // Don't clobber while the user is dragging the seek slider.
@@ -395,6 +499,7 @@ class RemoteController extends ChangeNotifier {
   void dispose() {
     _eventSub?.cancel();
     _nowPlayingTimer?.cancel();
+    _haTimer?.cancel();
     super.dispose();
   }
 }
