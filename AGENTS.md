@@ -1,121 +1,123 @@
 # Apple TV Remote — Agent Guide
 
-> Separate project from the ATUM web platform in the parent folder. This is a
-> Flutter + Kotlin + Chaquopy (embedded Python/pyatv) Android app.
+> Separate project from the ATUM web platform in the parent folder.
+> Flutter + Kotlin + Chaquopy (embedded Python/pyatv) + pure-Dart ESPHome lamp client.
 > Human docs: [`README.md`](README.md) — this file holds agent-only knowledge.
 
-## Status
+## Current state (all working, on-device verified)
 
-Working end-to-end on a real setup: Samsung Galaxy A53 ↔ Apple TV 4K Gen 3
-(tvOS 27.2.1). Discovery, PIN pairing (AirPlay + Companion), credential
-persistence across app restarts, auto-connect at launch, full remote controls,
-hold-to-repeat arrows/volume, keyboard input, power sleep + wake (Wake-on-LAN).
+Controls **Apple TV 4K Gen 3 "Séjour"** (tvOS 27.2.1, 192.168.1.180) and the
+**living-room lamp** (NodeMCU ESP8266, ESPHome 2026.11.2, `lampe-chambre.local`,
+TCP 6053). Phone: Samsung Galaxy A53, usually via USB adb (`RZCTB1Q683H`;
+Wi-Fi adb `192.168.1.163:5555` is flaky). Release APK ~80 MB, installed.
 
-## Hard-won facts (do not relearn these the hard way)
+Features: TV remote (touchpad/D-Pad hold-repeat, transport ⏮/±10s/⏭,
+drag-to-seek scrub bar, volume row, keyboard input, power sleep+wake via
+Wake-on-LAN, pairing persists, auto-connect, in-place reconnect overlay,
+hardware volume keys → TV volume); **Apps sheet** ("Detect my apps": ~110
+bundle-ID catalog, launch-probe = detection, saved grid + manual add);
+**Lamp tab** (ESPHome client: persistent session, power/brightness/warmth
+steps ≥300 ms apart, hw volume keys → brightness).
 
-### Build system
-- **Flutter 3.35 + Chaquopy 16.1.0 + AGP 8.9.1 + Kotlin 2.1.0, Gradle 8.12.**
-- **Plugin layout is load-bearing:** Flutter needs AGP/Kotlin declared in
-  `android/settings.gradle` (`plugins {}` block); Chaquopy finds AGP by
-  scanning the **app module's `buildscript` classpath**. So `app/build.gradle`
-  has BOTH a `buildscript { classpath AGP + chaquopy }` block AND
-  `apply plugin: "com.chaquo.python"` (the `plugins {}` DSL cannot resolve
-  plugins from a same-file buildscript classpath). Removing either half breaks
-  the build ("Failed to find plugin com.android.tools.build:gradle" from
-  Chaquopy, or Kotlin decoration errors from mixing layouts).
-- **Python target = 3.10** because Chaquopy runs pip under the build machine's
-  `python` (3.10 on this box) and requires matching minor versions. cp310
-  Chaquopy wheels exist for all of pyatv 0.14.5's binary deps. To move to
-  3.11+: install that Python and set `buildPython(...)` in the chaquopy block.
-- **Groovy DSL trap:** inside `chaquopy { defaultConfig { py -> ... } }`, a
-  bare `version = "3.10"` binds to `Project.version` (Groovy closure owner
-  wins). Always write `py.version = "3.10"`. The old
-  `defaultPythonVersion "..."` DSL does not exist in 16.x.
-- **pip pins are load-bearing** (see `app/build.gradle`): `pyatv==0.14.5`,
-  `cryptography==42.0.8`, `pydantic<2`, `srptools==1.0.1`. Newer versions of
-  these either need Android wheels that don't exist (cryptography ≥43,
-  pydantic-core/Rust) or broke APIs (srptools 2.0 SRPClientSession).
-- **No explicit Chaquopy runtime dependency** — the plugin injects its
-  `target`/`python` artifacts automatically.
+## ⚠️ THE build rule (this bit us ~5 times)
 
-### pyatv 0.14.5 API (verified against source; the bridge encodes all of this)
-- `FileStorage(filename, loop)` — takes the event loop (removed in 0.15+;
-  bridge tries both signatures).
-- **Pairing does NOT persist anything** — it mutates the storage's settings
-  object; the app MUST call `storage.save()` afterwards, or the user re-pairs
-  every launch. (atvremote does it in a `finally`.)
-- Storage iteration is `storage.settings` (NOT `storage.configs` — AttributeError).
-  Match devices by protocol identifiers (`settings.protocols.<proto>.identifier`)
-  against a scan config's `all_identifiers`, or by `settings.info.name`.
-- `connect()` needs a **fresh scan config** (services/ports); storage only
-  supplies credentials via `get_settings` + `config.apply(settings)`. The app
-  therefore scans BEFORE auto-connecting.
-- On tvOS 27, `FetchAttentionState` fails at connect ("power_state will not
-  work") — expected; don't try to rely on `atv.power.power_state`. Power is
-  tracked locally (last command + persisted) and wake uses
-  turn_on → wakeup → **Wake-on-LAN** (MAC from scan identifiers or
-  `/proc/net/arp`; broadcast 255.255.255.255 + subnet-directed).
+Dart-only changes are silently NOT rebuilt — neither `flutter clean` nor
+ Gradle up-to-date checks are reliable here. Before EVERY install:
 
-### Dart build trap
-- This Flutter version's Gradle incremental build sometimes reuses a stale
-  `kernel_blob.bin` for **Dart-only changes** (silently — build succeeds, old
-  code ships). ALWAYS verify before installing:
-  read `assets/flutter_assets/kernel_blob.bin` from the APK and check for a
-  new symbol (e.g. a new class/key name). If stale:
-  `Remove-Item -Recurse build/app/intermediates/flutter*` then rebuild.
+```powershell
+cd android; $env:JAVA_HOME="C:\Program Files\Android\Android Studio\jbr"
+.\gradlew.bat --stop; cd ..
+flutter clean
+Remove-Item -Recurse -Force build, .dart_tool, android\.gradle
+flutter pub get
+flutter build apk --release
+# VERIFY the new code is inside the APK before installing:
+#   lib/arm64-v8a/libapp.so must contain a NEW runtime string (not a comment —
+#   comments are stripped in AOT!)
+adb -s RZCTB1Q683H install -r build\app\outputs\flutter-apk\app-release.apk
+adb -s RZCTB1Q683H shell am force-stop com.example.appletv_remote
+adb -s RZCTB1Q683H shell am start -n com.example.appletv_remote/.MainActivity
+```
 
-### Python checking
-- `ast.parse` is NOT enough — it misses compile-time errors (e.g. `global`
-  declared after assignment). Always `compile(src, 'x', 'exec')`.
+Also: `run-as` only works on the DEBUG build (pull `files/pyatv.conf` creds by
+briefly installing debug — same signature, data persists). Python changes:
+check with `compile(src,'x','exec')` (ast.parse misses `global` errors).
+
+## Hard-won facts
+
+### Gradle / Chaquopy layout (load-bearing)
+- Flutter needs AGP/Kotlin in `android/settings.gradle`; Chaquopy finds AGP only
+  on the **app module's buildscript classpath** → `app/build.gradle` has a
+  `buildscript { classpath AGP + chaquopy }` block + `apply plugin:` (the
+  `plugins {}` DSL can't resolve same-file buildscript plugins).
+- Python target **3.10** = the build machine's `python` (Chaquopy pip runs
+  under it; minor versions must match). Groovy trap: `version = "3.10"` inside
+  `chaquopy { defaultConfig { py -> ... } }` binds to Project.version — write
+  `py.version = "3.10"`.
+- **Pip pins** (`app/build.gradle`): `pyatv==0.14.5`, `cryptography==42.0.8`
+  (newest Chaquopy Android wheel), `pydantic<2` (v2 needs Rust pydantic-core),
+  `srptools==1.0.1` (2.0 broke SRPClientSession). No explicit Chaquopy runtime
+  dependency (plugin injects it).
+
+### pyatv 0.14.5 + tvOS 27 (verified against the real device)
+- `FileStorage(filename, loop)` takes the loop (removed in 0.15+; bridge tries both).
+- **Pairing never persists by itself** — must call `storage.save()` after pairing.
+- Storage iteration = `storage.settings` matched by protocol identifiers
+  (NOT `storage.configs` — doesn't exist).
+- Connect needs a FRESH scan config; app scans before auto-connecting.
+- tvOS 27 killed: `FetchAttentionState` (power state) and
+  `FetchLaunchableApplicationsEvent` (app list) — both timeout, Apple-side,
+  all pyatv versions. Workarounds: power tracked locally + WoL wake;
+  app "detection" by launch-probing bundle IDs.
+- `_launchApp` responses: installed app → clean; missing →
+  `_eu/_ec FBSOpenApplicationErrorDomain`. Bridge wraps `_send_command` to
+  raise on launch errors (pyatv ≤0.14.5 silently ignores them).
+- Verified bundle IDs: Music = `com.apple.TVMusic` (tvOS 27 renamed it!),
+  HBO = Max `com.wbd.stream`, TV app = `com.apple.TVWatchList`,
+  Settings = `com.apple.TVSettings`, App Store = `com.apple.TVAppStore`.
+- Connection lifecycle: ONE reconnector only (event-driven); stale
+  `connection_lost` from deliberately-closed links must be ignored
+  (`_DeviceListener(atv)` identity check) or you get reconnect storms.
+  `_connect_async` swaps links atomically (new before old closes).
+
+### Lamp (ESPHome native API, pure Dart in `lib/services/lamp_service.dart`)
+- Frame: `0x00` varint + varint length + varint msg-type + protobuf payload.
+  Handshake = Hello(1)/HelloResponse(2) ONLY (Connect removed in ESPHome
+  2026.1.0). ListEntities(11)→Done(19); Switch entity 17 / Button entity 61;
+  SwitchCommand 33 (key=fixed32 field1, state=field2), ButtonCommand 62.
+- Entities matched by EXACT name: `Lampe`, `Luminosité +/-` (é!), `Kelvin +/-`,
+  `Jumeler`; keys cached in memory.
+- Persistent session reused per press (connect-per-press caused ~1 s lag);
+  mDNS cached; ping(7/8) after 20 s idle; ≥300 ms between physical presses.
+- "connecting" status must NOT downgrade reachability (volume-key capture
+  flapped otherwise → phone volume leaked).
+
+### UI architecture notes
+- Tabs (TV | Lamp) in `HomeShell` (IndexedStack). Volume-key routing lives in
+  HomeShell: TV tab→TV volume, Lamp tab→lamp brightness; capture enabled only
+  while the target is connected/online (`setVolumeKeyCapture` native call).
+- Remote screen: navigation area (touchpad/D-Pad) is FIXED outside the scroll
+  view — swiping it must never scroll the page.
+- `RemoteCircleButton` = the one pressable (splash + scale + optional
+  hold-repeat + optional long-press). Release icon tree-shaking forbids
+  dynamic `IconData(...)` — use const icons only (recover by catalog lookup).
+- Detected apps persist in SharedPreferences (`detected_tv_apps`,
+  name+bundleId JSON); user-added apps merge and survive re-detection.
 
 ## Commands
 
 ```powershell
-# Dart checks
-C:\src\flutter\bin\flutter.bat analyze
-C:\src\flutter\bin\flutter.bat test
-
-# Android build (JDK from Android Studio; java is not on PATH)
-$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
-cd android; .\gradlew.bat --console=plain :app:assembleDebug
-
-# Deploy over Wi-Fi adb (device is usually at 192.168.1.163:5555)
-$adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
-& $adb connect 192.168.1.163:5555
-& $adb -s 192.168.1.163:5555 install -r ..\build\app\outputs\flutter-apk\app-debug.apk
-
-# Live debugging
-& $adb -s 192.168.1.163:5555 logcat -s python.stderr:* AndroidRuntime:E   # Python + crashes
-& $adb -s 192.168.1.163:5555 shell screencap -p /sdcard/s.png             # screenshot
-& $adb -s 192.168.1.163:5555 pull /sdcard/s.png .
-& $adb -s 192.168.1.163:5555 shell run-as com.example.appletv_remote cat files/pyatv.conf  # credentials
-& $adb -s 192.168.1.163:5555 shell input tap <x> <y>                      # tap the UI remotely
+flutter analyze; flutter test           # Dart checks (3 widget tests)
+# build+install: see THE build rule above
+adb -s RZCTB1Q683H logcat -s python.stderr:* AndroidRuntime:E   # live logs
+adb -s RZCTB1Q683H shell screencap -p /sdcard/s.png; adb -s RZCTB1Q683H pull /sdcard/s.png .
+adb -s RZCTB1Q683H shell input tap <x> <y>    # drive the UI remotely
+# PC-side pyatv probing (venv at %TEMP%\atvtest, creds at %TEMP%\pyatv_pc.conf):
+#   scripts in %TEMP%: test_launch_only.py / test_atv_apps.py (raw _send_command logging)
 ```
 
-## Architecture map
-
-- `lib/state/remote_controller.dart` — single Provider. Owns: device list,
-  status enum, pairing flow (multi-protocol PIN loop via prompt callback),
-  auto-connect rules (last device → single paired device → list), optimistic
-  + persisted power-state tracking, native event handling.
-- `lib/services/atv_service.dart` — `MethodChannel('com.example.appletv_remote/pyatv')`
-  wrapper; listens for `onEvent` (same channel, from Python via Kotlin's EventForwarder).
-- `android/.../MainActivity.kt` — all Python calls on `Dispatchers.IO`;
-  `WifiManager.MulticastLock` acquired only during scans.
-- `android/app/src/main/python/atv_bridge.py` — synchronous functions on a
-  persistent background asyncio loop (`_submit` = run_coroutine_threadsafe +
-  block). Global state: `_atv`, `_connected_identifier`, `_power_state`,
-  `_last_scan`, `_storage` (FileStorage at `files/pyatv.conf`), `_pairing*`.
-- Events Python → Dart: `connected`, `connection_lost`, `reconnecting`,
-  `disconnected`, `power_state`, `pairing_complete`, `error`.
-
 ## Rules for changes
-
-- **Verify before declaring done:** `flutter analyze` clean + APK rebuilt +
-  (for Dart-only changes) kernel symbol check + install + confirm on device
-  via screenshot/logcat when a device is reachable.
-- Keep pip pins and the Gradle plugin layout untouched unless replacing them
-  deliberately (then re-run the full on-device verification).
-- Every new user-facing string goes through the existing widgets' style; the
-  app is single-screen dark mode (colors in `lib/theme.dart`).
-- Never commit/push or run git mutations without an explicit ask.
+- Verify before done: analyze clean + tests + nuclear build + APK string check
+  + install + on-device confirmation (screenshot/logcat).
+- Keep pip pins & Gradle layout untouched unless deliberately replacing them.
+- Never commit/push without an explicit ask. Commits: no AI co-author trailer.
