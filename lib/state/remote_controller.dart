@@ -332,6 +332,14 @@ class RemoteController extends ChangeNotifier {
     ha.entityId = prefs.getString(_kHaEntityKey) ?? ha.entityId;
     ha.lampEntityId =
         prefs.getString(_kHaLampEntityKey) ?? ha.lampEntityId;
+    // First launch with a seeded config: persist it so later builds (with
+    // empty defaults) keep working from private storage.
+    if (ha.configured && prefs.getString(_kHaTokenKey) == null) {
+      await prefs.setString(_kHaUrlKey, ha.baseUrl);
+      await prefs.setString(_kHaTokenKey, ha.token);
+      await prefs.setString(_kHaEntityKey, ha.entityId);
+      await prefs.setString(_kHaLampEntityKey, ha.lampEntityId);
+    }
     if (ha.configured) _startHaPolling();
   }
 
