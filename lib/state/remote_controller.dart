@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/apple_tv_app.dart';
 import '../models/apple_tv_device.dart';
+import '../models/now_playing.dart';
 import '../services/atv_service.dart';
 
 enum AtvStatus { initial, scanning, idle, pairing, connecting, connected }
@@ -182,6 +183,7 @@ class RemoteController extends ChangeNotifier {
       // the bridge couldn't determine it.
       powerState = _normalizePowerState(res['powerState']) ?? powerState;
       await prefs.setString(_kPowerStateKey, powerState ?? 'on');
+      _startNowPlayingPolling();
     } catch (e) {
       status = AtvStatus.idle;
       statusMessage = 'Could not connect: $e';
@@ -301,12 +303,60 @@ class RemoteController extends ChangeNotifier {
   /// device switch ends the session.
   bool get hasSession => connectedDevice != null;
 
+  // ------------------------------------------------------------ now playing
+
+  NowPlaying? nowPlaying;
+  Timer? _nowPlayingTimer;
+
+  void _startNowPlayingPolling() {
+    _nowPlayingTimer?.cancel();
+    _fetchNowPlaying();
+    _nowPlayingTimer =
+        Timer.periodic(const Duration(seconds: 4), (_) => _fetchNowPlaying());
+  }
+
+  void _stopNowPlayingPolling() {
+    _nowPlayingTimer?.cancel();
+    _nowPlayingTimer = null;
+    nowPlaying = null;
+  }
+
+  Future<void> _fetchNowPlaying() async {
+    if (status != AtvStatus.connected) return;
+    try {
+      final info = await service.nowPlaying();
+      // Don't clobber while the user is dragging the seek slider.
+      if (!seekDragActive) {
+        nowPlaying = info;
+        notifyListeners();
+      }
+    } catch (_) {
+      // Metadata hiccup — keep the last known info.
+    }
+  }
+
+  /// True while the user drags the timeline slider (poll updates paused).
+  bool seekDragActive = false;
+
+  Future<void> seekTo(int seconds) async {
+    try {
+      await service.setPosition(seconds);
+      // Refresh soon so the slider snaps to the real new position.
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      await _fetchNowPlaying();
+    } catch (e) {
+      statusMessage = e.toString();
+      notifyListeners();
+    }
+  }
+
   void _handleEvent(Map<String, dynamic> event) {
     switch (event['type']) {
       case 'connected':
         status = AtvStatus.connected;
         statusMessage = null;
         notifyListeners();
+        _startNowPlayingPolling();
         break;
       case 'connection_lost':
         // Stay on the remote screen; show an in-place reconnect overlay.
@@ -324,6 +374,7 @@ class RemoteController extends ChangeNotifier {
         connectedDevice = null;
         status = AtvStatus.idle;
         statusMessage = null;
+        _stopNowPlayingPolling();
         notifyListeners();
         break;
       case 'power_state':
@@ -336,6 +387,7 @@ class RemoteController extends ChangeNotifier {
   @override
   void dispose() {
     _eventSub?.cancel();
+    _nowPlayingTimer?.cancel();
     super.dispose();
   }
 }

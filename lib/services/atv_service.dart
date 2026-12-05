@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../models/apple_tv_app.dart';
 import '../models/apple_tv_device.dart';
+import '../models/now_playing.dart';
 
 /// Thin typed wrapper around the Kotlin MethodChannel
 /// (`com.example.appletv_remote/pyatv`) that talks to `atv_bridge.py`.
@@ -115,6 +116,23 @@ class AtvService {
     final res = await _invoke('sendText', {'text': text});
     if (res['ok'] != true) {
       throw AtvException(res['error']?.toString() ?? 'Text input failed');
+    }
+  }
+
+  /// Current app + now-playing info (title, state, position, duration).
+  Future<NowPlaying> nowPlaying() async {
+    final res = await _invoke('nowPlaying');
+    if (res['ok'] != true) {
+      throw AtvException(res['error']?.toString() ?? 'Now-playing failed');
+    }
+    return NowPlaying.fromMap(res);
+  }
+
+  /// Absolute seek (seconds) — works where the app reports a timeline.
+  Future<void> setPosition(int seconds) async {
+    final res = await _invoke('setPosition', {'position': seconds});
+    if (res['ok'] != true) {
+      throw AtvException(res['error']?.toString() ?? 'Seek failed');
     }
   }
 

@@ -6,6 +6,7 @@ import '../theme.dart';
 import '../widgets/apps_sheet.dart';
 import '../widgets/dpad.dart';
 import '../widgets/keyboard_sheet.dart';
+import '../widgets/now_playing_card.dart';
 import '../widgets/remote_circle_button.dart';
 import '../widgets/scrub_bar.dart';
 import '../widgets/touchpad.dart';
@@ -101,7 +102,9 @@ class _RemoteScreenState extends State<RemoteScreen>
                     padding: const EdgeInsets.symmetric(horizontal: 20),
                     child: Column(
                       children: [
-                        const SizedBox(height: 20),
+                        const SizedBox(height: 12),
+                        NowPlayingCard(controller: controller),
+                        const SizedBox(height: 12),
                         _PrimaryControls(
                           onMenu: () => _press(controller, 'menu'),
                           onPlayPause: () => _press(controller, 'play_pause'),

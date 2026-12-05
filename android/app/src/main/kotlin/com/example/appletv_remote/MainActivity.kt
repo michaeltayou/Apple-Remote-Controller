@@ -106,6 +106,14 @@ class MainActivity : FlutterActivity() {
                 pyCall("send_text", call.argument<String>("text"))
             }
 
+            "nowPlaying" -> runPython(result) {
+                pyCall("now_playing")
+            }
+
+            "setPosition" -> runPython(result) {
+                pyCall("set_position", call.argument<Int>("position"))
+            }
+
             "listApps" -> runPython(result) {
                 pyCall("list_apps")
             }

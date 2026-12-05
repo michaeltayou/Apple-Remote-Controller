@@ -792,6 +792,66 @@ def send_text(text):
 
 
 # ---------------------------------------------------------------------------
+# Now playing: current app + title/state/position (what Home Assistant shows)
+# ---------------------------------------------------------------------------
+
+async def _now_playing_async():
+    atv = _atv
+    if atv is None:
+        raise RuntimeError("Not connected to an Apple TV")
+    result = {}
+    try:
+        app = atv.metadata.app
+        if asyncio.iscoroutine(app):
+            app = await app
+        if app is not None:
+            result["appName"] = app.name
+            result["appBundleId"] = app.bundle_id
+    except Exception:
+        pass
+    try:
+        playing = await atv.metadata.playing()
+        result["title"] = playing.title
+        result["artist"] = playing.artist
+        result["album"] = playing.album
+        result["showName"] = getattr(playing, "show_name", None)
+        state = getattr(playing, "device_state", None)
+        result["state"] = getattr(state, "name", None)
+        result["position"] = playing.position
+        result["totalTime"] = playing.total_time
+        playing_app = getattr(playing, "app", None)
+        if playing_app is not None and "appName" not in result:
+            result["appName"] = getattr(playing_app, "name", None)
+            result["appBundleId"] = getattr(playing_app, "bundle_id", None)
+    except Exception as exc:
+        result["playingError"] = str(exc)
+    return result
+
+
+def now_playing():
+    try:
+        info = _submit(_now_playing_async(), timeout=15)
+        return json.dumps({"ok": True, **info})
+    except Exception as exc:
+        return json.dumps({"ok": False, "error": str(exc)})
+
+
+async def _set_position_async(position):
+    atv = _atv
+    if atv is None:
+        raise RuntimeError("Not connected to an Apple TV")
+    await atv.remote_control.set_position(int(position))
+
+
+def set_position(position):
+    try:
+        _submit(_set_position_async(position), timeout=15)
+        return json.dumps({"ok": True})
+    except Exception as exc:
+        return json.dumps({"ok": False, "error": str(exc)})
+
+
+# ---------------------------------------------------------------------------
 # Installed apps: list + launch (Companion protocol via pyatv's Apps interface)
 # ---------------------------------------------------------------------------
 
