@@ -70,6 +70,7 @@ class _RemoteScreenState extends State<RemoteScreen>
                   child: _Header(
                     deviceName: device?.name ?? 'Apple TV',
                     connected: controller.status == AtvStatus.connected,
+                    powerState: controller.powerState,
                     statusMessage: controller.statusMessage,
                     // Toggle: pyatv can't poll power state on newer tvOS, so we
                     // track it locally — off -> wake (incl. Wake-on-LAN), else sleep.
@@ -146,29 +147,47 @@ class _RemoteScreenState extends State<RemoteScreen>
                 child: ColoredBox(
                   color: Colors.black.withValues(alpha: 0.55),
                   child: Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const CircularProgressIndicator(
-                          color: AppColors.accent,
-                          strokeWidth: 3,
-                        ),
-                        const SizedBox(height: 16),
-                        Padding(
-                          padding:
-                              const EdgeInsets.symmetric(horizontal: 40),
-                          child: Text(
-                            controller.statusMessage ??
-                                'Reconnecting to ${device?.name ?? 'Apple TV'}…',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: AppColors.textDim,
-                              fontSize: 14,
-                            ),
+                    child: controller.powerState == 'off'
+                        // TV is off (link dropped because it sleeps): show a
+                        // wake hint instead of a scary reconnect spinner.
+                        ? const Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.power_settings_new,
+                                  size: 56, color: AppColors.textDim),
+                              SizedBox(height: 12),
+                              Text(
+                                'TV is off — press ⏻ to wake it',
+                                style: TextStyle(
+                                  color: AppColors.textDim,
+                                  fontSize: 15,
+                                ),
+                              ),
+                            ],
+                          )
+                        : Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const CircularProgressIndicator(
+                                color: AppColors.accent,
+                                strokeWidth: 3,
+                              ),
+                              const SizedBox(height: 16),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 40),
+                                child: Text(
+                                  controller.statusMessage ??
+                                      'Reconnecting to ${device?.name ?? 'Apple TV'}…',
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: AppColors.textDim,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                        ),
-                      ],
-                    ),
                   ),
                 ),
               ),
@@ -184,6 +203,7 @@ class _RemoteScreenState extends State<RemoteScreen>
 class _Header extends StatelessWidget {
   final String deviceName;
   final bool connected;
+  final String? powerState; // 'on' / 'off' / null (unknown)
   final String? statusMessage;
   final VoidCallback onPower;
   final VoidCallback onKeyboard;
@@ -194,6 +214,7 @@ class _Header extends StatelessWidget {
   const _Header({
     required this.deviceName,
     required this.connected,
+    required this.powerState,
     required this.statusMessage,
     required this.onPower,
     required this.onKeyboard,
@@ -211,7 +232,12 @@ class _Header extends StatelessWidget {
           height: 10,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: connected ? AppColors.online : AppColors.offline,
+            // Green = on & connected, amber = TV off, red = link problem.
+            color: !connected
+                ? AppColors.offline
+                : powerState == 'off'
+                    ? const Color(0xFFFFD60A)
+                    : AppColors.online,
           ),
         ),
         const SizedBox(width: 10),
@@ -227,19 +253,28 @@ class _Header extends StatelessWidget {
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              Text(
-                statusMessage ??
-                    (connected ? 'Connected' : 'Disconnected'),
-                style: TextStyle(
-                  fontSize: 12,
-                  // Errors show in warning amber; healthy states green/dim.
-                  color: statusMessage != null
-                      ? const Color(0xFFFFD60A)
-                      : connected
-                          ? AppColors.online
-                          : AppColors.textDim,
-                ),
-              ),
+              Builder(builder: (context) {
+                // Priority: off > transient message > connected > disconnected.
+                final String text;
+                final Color color;
+                if (powerState == 'off') {
+                  text = 'TV off';
+                  color = const Color(0xFFFFD60A);
+                } else if (statusMessage != null) {
+                  text = statusMessage!;
+                  color = const Color(0xFFFFD60A);
+                } else if (connected) {
+                  text = 'Connected · TV on';
+                  color = AppColors.online;
+                } else {
+                  text = 'Disconnected';
+                  color = AppColors.textDim;
+                }
+                return Text(
+                  text,
+                  style: TextStyle(fontSize: 12, color: color),
+                );
+              }),
             ],
           ),
         ),
@@ -258,8 +293,12 @@ class _Header extends StatelessWidget {
           onPressed: onKeyboard,
         ),
         IconButton(
-          tooltip: 'Sleep / wake',
-          icon: const Icon(Icons.power_settings_new),
+          tooltip: powerState == 'off' ? 'Wake TV' : 'Sleep TV',
+          // The power button itself shows the state: green = on, dim = off.
+          icon: Icon(
+            Icons.power_settings_new,
+            color: powerState == 'off' ? AppColors.textDim : AppColors.online,
+          ),
           splashColor: Colors.white24,
           highlightColor: Colors.white10,
           onPressed: onPower,

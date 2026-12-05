@@ -184,7 +184,7 @@ class RemoteController extends ChangeNotifier {
       powerState = _normalizePowerState(res['powerState']) ?? powerState;
       await prefs.setString(_kPowerStateKey, powerState ?? 'on');
       _startNowPlayingPolling();
-      await _setPowerState('on'); // live link = TV awake
+      // Real power state arrives via the TVSystemStatus event momentarily.
     } catch (e) {
       status = AtvStatus.idle;
       statusMessage = 'Could not connect: $e';
@@ -358,8 +358,8 @@ class RemoteController extends ChangeNotifier {
         statusMessage = null;
         notifyListeners();
         _startNowPlayingPolling();
-        // A live Companion link means the TV is awake (HA-style detection).
-        _setPowerState('on');
+        // Do NOT assume on: the TV pushes its REAL power state right after
+        // connecting (TVSystemStatus event) — that event is the truth.
         break;
       case 'connection_lost':
         // Stay on the remote screen; show an in-place reconnect overlay.

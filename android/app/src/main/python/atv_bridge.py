@@ -45,9 +45,51 @@ from pyatv.storage.file_storage import FileStorage
 # 27.2.1: initial state arrives right after subscribing). Patch initialize to
 # subscribe regardless — same fix pyatv 0.18 shipped.
 try:
+    from pyatv.auth.hap_pairing import parse_credentials as _parse_credentials
     from pyatv.protocols.companion import CompanionPower
+    from pyatv.protocols.companion import api as _companion_api_pow
+
+    async def _system_info_patched(self):
+        """0.14.5 sends a junk _i ('cafecafecafe') which makes tvOS stop
+        pushing TVSystemStatus events (0.18 fix), and never sends
+        _touchStart. Send what 0.18 sends."""
+        creds = _parse_credentials(self.core.service.credentials)
+        info = self.core.settings.info
+        await self._send_command(
+            "_systemInfo",
+            {
+                "_bf": 0,
+                "_cf": 512,
+                "_clFl": 128,
+                "_i": getattr(info, "rp_id", None)
+                or info.device_id.replace(":", "").lower(),
+                "_idsID": creds.client_id,
+                "_pubID": info.device_id,
+                "_sf": 256,
+                "_sv": "170.18",
+                "model": info.model,
+                "name": info.name,
+            },
+        )
+        try:
+            await self._send_command(
+                "_touchStart", {"_height": 1000.0, "_tFl": 0, "_width": 1000.0}
+            )
+        except Exception:
+            pass
+
+    _companion_api_pow.CompanionAPI.system_info = _system_info_patched
 
     async def _power_initialize_patched(self):
+        # TVRCSessionStart is REQUIRED for tvOS 26/27 to treat us as a remote
+        # and push TVSystemStatus power events (verified on tvOS 27.2.1:
+        # sleep -> {'state': 1}, wake -> {'state': 3}).
+        try:
+            await self.api._send_command(
+                "TVRCSessionStart", {"ProtocolVersionKey": "1.2"}
+            )
+        except Exception:
+            pass
         try:
             system_status = await self.api.fetch_attention_state()
             self._power_state = CompanionPower._system_status_to_power_state(
