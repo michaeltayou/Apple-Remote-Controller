@@ -40,13 +40,15 @@ class HaService {
   String baseUrl;
   String token;
   String entityId;
+  String lampEntityId;
 
-  // URL + entity pre-filled for this household (not secrets); the token is
-  // entered once in the app and stored on the phone only.
+  // URL + entities pre-filled for this household (not secrets); the token
+  // is entered once in the app and stored on the phone only.
   HaService({
     this.baseUrl = 'http://192.168.1.60:8123',
     this.token = '',
     this.entityId = 'media_player.sejour_sejour',
+    this.lampEntityId = 'switch.salon_lampe_chambre_lampe',
   });
 
   bool get configured =>
@@ -90,6 +92,30 @@ class HaService {
             const [],
         picturePath: attrs['entity_picture']?.toString(),
       );
+    } catch (_) {
+      return null;
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Lamp switch state from HA: 'on' / 'off' (optimistic in HA — it is the
+  /// last command sent, since the lamp hardware reports nothing back), or
+  /// null when unreachable/not configured.
+  Future<String?> fetchLampState() async {
+    if (!configured || lampEntityId.isEmpty) return null;
+    final client = _client();
+    try {
+      final req = await client
+          .getUrl(Uri.parse('$baseUrl/api/states/$lampEntityId'))
+          .timeout(const Duration(seconds: 5));
+      req.headers.set('Authorization', 'Bearer $token');
+      final res = await req.close().timeout(const Duration(seconds: 5));
+      if (res.statusCode != 200) return null;
+      final json = jsonDecode(await res.transform(utf8.decoder).join())
+          as Map<String, dynamic>;
+      final state = json['state']?.toString();
+      return (state == 'on' || state == 'off') ? state : null;
     } catch (_) {
       return null;
     } finally {

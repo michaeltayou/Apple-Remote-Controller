@@ -28,6 +28,7 @@ class _HaSettingsDialogState extends State<_HaSettingsDialog> {
   late final TextEditingController _url;
   late final TextEditingController _token;
   late final TextEditingController _entity;
+  late final TextEditingController _lampEntity;
   bool _testing = false;
   String? _testResult;
 
@@ -37,6 +38,8 @@ class _HaSettingsDialogState extends State<_HaSettingsDialog> {
     _url = TextEditingController(text: widget.controller.ha.baseUrl);
     _token = TextEditingController(text: widget.controller.ha.token);
     _entity = TextEditingController(text: widget.controller.ha.entityId);
+    _lampEntity =
+        TextEditingController(text: widget.controller.ha.lampEntityId);
   }
 
   @override
@@ -44,6 +47,7 @@ class _HaSettingsDialogState extends State<_HaSettingsDialog> {
     _url.dispose();
     _token.dispose();
     _entity.dispose();
+    _lampEntity.dispose();
     super.dispose();
   }
 
@@ -52,6 +56,7 @@ class _HaSettingsDialogState extends State<_HaSettingsDialog> {
       baseUrl: _url.text,
       token: _token.text,
       entityId: _entity.text,
+      lampEntityId: _lampEntity.text,
     );
     if (!test) {
       if (mounted) Navigator.of(context).pop();
@@ -62,14 +67,16 @@ class _HaSettingsDialogState extends State<_HaSettingsDialog> {
       _testResult = null;
     });
     final state = await widget.controller.ha.fetchState();
+    final lamp = await widget.controller.ha.fetchLampState();
     if (!mounted) return;
     setState(() {
       _testing = false;
       _testResult = state == null
           ? 'Failed — check URL, token and entity id.'
-          : 'OK — TV state: ${state.state}'
+          : 'OK — TV: ${state.state}'
               '${state.appName != null ? ' · app: ${state.appName}' : ''}'
-              '${state.sourceList.isNotEmpty ? ' · ${state.sourceList.length} apps listed' : ''}';
+              '${state.sourceList.isNotEmpty ? ' · ${state.sourceList.length} apps' : ''}'
+              '${lamp != null ? ' · lamp: $lamp' : ''}';
     });
   }
 
@@ -94,7 +101,10 @@ class _HaSettingsDialogState extends State<_HaSettingsDialog> {
             const SizedBox(height: 8),
             _field(_token, 'Long-lived access token', 'eyJhbGciOi…'),
             const SizedBox(height: 8),
-            _field(_entity, 'Entity id', 'media_player.sejour_sejour'),
+            _field(_entity, 'Apple TV entity id', 'media_player.sejour_sejour'),
+            const SizedBox(height: 8),
+            _field(_lampEntity, 'Lamp switch entity id',
+                'switch.salon_lampe_chambre_lampe'),
             if (_testResult != null) ...[
               const SizedBox(height: 10),
               Text(

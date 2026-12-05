@@ -15,11 +15,15 @@ Future<void> main() async {
     DeviceOrientation.portraitUp,
     DeviceOrientation.portraitDown,
   ]);
+  // One shared HA client: configured once (TV tab settings), used by both
+  // the TV state polling and the lamp state sync.
+  final remoteController = RemoteController();
+  final lampController = LampController(ha: remoteController.ha);
   runApp(
     MultiProvider(
       providers: [
-        ChangeNotifierProvider(create: (_) => RemoteController()),
-        ChangeNotifierProvider(create: (_) => LampController()),
+        ChangeNotifierProvider.value(value: remoteController),
+        ChangeNotifierProvider.value(value: lampController),
       ],
       child: const AtvRemoteApp(),
     ),

@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../services/ha_service.dart';
 import '../services/lamp_service.dart';
 
 enum LampReachability { unknown, online, offline }
@@ -19,15 +22,38 @@ class LampController extends ChangeNotifier {
 
   final LampService service;
 
+  /// Shared Home Assistant client (configured via the TV tab settings).
+  /// Used to keep the lamp's on/off state in sync with HA's 24/7 view —
+  /// catches toggles done from HA itself or automations.
+  final HaService ha;
+  Timer? _haTimer;
+  DateTime _ignoreHaUntil = DateTime.fromMillisecondsSinceEpoch(0);
+
   LampReachability reachability = LampReachability.unknown;
   String? statusMessage;
 
-  LampController({LampService? service})
-      : service = service ?? LampService(defaultHost) {
+  LampController({LampService? service, HaService? ha})
+      : service = service ?? LampService(defaultHost),
+        ha = ha ?? HaService() {
     this.service.status.addListener(_syncFromService);
     this.service.lampOn.addListener(_syncFromService);
     this.service.lastError.addListener(_syncFromService);
     _init();
+    _haTimer =
+        Timer.periodic(const Duration(seconds: 5), (_) => _pollHa());
+  }
+
+  Future<void> _pollHa() async {
+    if (!ha.configured) return;
+    // Right after WE send a command, HA briefly reports the old state —
+    // don't let the poll undo our own optimistic update.
+    if (DateTime.now().isBefore(_ignoreHaUntil)) return;
+    final state = await ha.fetchLampState();
+    if (state == null) return;
+    final on = state == 'on';
+    if (service.lampOn.value != on) {
+      service.lampOn.value = on; // notifies listeners -> UI updates
+    }
   }
 
   bool get isOn => service.lampOn.value;
@@ -76,6 +102,7 @@ class LampController extends ChangeNotifier {
   /// Toggles power from the last known (optimistic) state.
   Future<void> power() async {
     HapticFeedback.lightImpact();
+    _ignoreHaUntil = DateTime.now().add(const Duration(seconds: 3));
     if (isOn) {
       await service.turnOff();
     } else {
@@ -111,6 +138,7 @@ class LampController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _haTimer?.cancel();
     service.status.removeListener(_syncFromService);
     service.lampOn.removeListener(_syncFromService);
     service.lastError.removeListener(_syncFromService);

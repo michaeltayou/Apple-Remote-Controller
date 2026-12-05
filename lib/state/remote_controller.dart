@@ -319,6 +319,7 @@ class RemoteController extends ChangeNotifier {
   static const _kHaUrlKey = 'ha_base_url';
   static const _kHaTokenKey = 'ha_token';
   static const _kHaEntityKey = 'ha_entity_id';
+  static const _kHaLampEntityKey = 'ha_lamp_entity_id';
 
   bool get haConfigured => ha.configured;
   bool get haActive => _haActive;
@@ -329,6 +330,8 @@ class RemoteController extends ChangeNotifier {
     ha.baseUrl = prefs.getString(_kHaUrlKey) ?? ha.baseUrl;
     ha.token = prefs.getString(_kHaTokenKey) ?? ha.token;
     ha.entityId = prefs.getString(_kHaEntityKey) ?? ha.entityId;
+    ha.lampEntityId =
+        prefs.getString(_kHaLampEntityKey) ?? ha.lampEntityId;
     if (ha.configured) _startHaPolling();
   }
 
@@ -336,6 +339,7 @@ class RemoteController extends ChangeNotifier {
     required String baseUrl,
     required String token,
     required String entityId,
+    String? lampEntityId,
   }) async {
     var url = baseUrl.trim();
     if (url.isNotEmpty && !url.startsWith('http')) url = 'http://$url';
@@ -343,10 +347,12 @@ class RemoteController extends ChangeNotifier {
     ha.baseUrl = url;
     ha.token = token.trim();
     ha.entityId = entityId.trim();
+    if (lampEntityId != null) ha.lampEntityId = lampEntityId.trim();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kHaUrlKey, ha.baseUrl);
     await prefs.setString(_kHaTokenKey, ha.token);
     await prefs.setString(_kHaEntityKey, ha.entityId);
+    await prefs.setString(_kHaLampEntityKey, ha.lampEntityId);
     _haTimer?.cancel();
     _haTimer = null;
     _haActive = false;
