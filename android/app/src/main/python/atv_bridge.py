@@ -38,6 +38,34 @@ from pyatv.storage.file_storage import FileStorage
 # _launchApp (tvOS 26/27 return FBSOpenApplicationErrorDomain when a launch
 # fails). Wrap _send_command so launch failures surface to the user instead
 # of pretending to succeed. Verified against a real tvOS 27.2.1 device.
+# pyatv 0.14.5 never subscribes to power-state events when the initial
+# FetchAttentionState fails (tvOS 27 killed that command) — the subscription
+# sits after the failing fetch in the same try block. But the TV still PUSHES
+# SystemStatus/TVSystemStatus events once subscribed (verified on tvOS
+# 27.2.1: initial state arrives right after subscribing). Patch initialize to
+# subscribe regardless — same fix pyatv 0.18 shipped.
+try:
+    from pyatv.protocols.companion import CompanionPower
+
+    async def _power_initialize_patched(self):
+        try:
+            system_status = await self.api.fetch_attention_state()
+            self._power_state = CompanionPower._system_status_to_power_state(
+                system_status
+            )
+        except Exception:
+            pass  # tvOS 27: FetchAttentionState is dead — events still work
+        for event in ("SystemStatus", "TVSystemStatus"):
+            try:
+                self.api.listen_to(event, self._handle_system_status_update)
+                await self.api.subscribe_event(event)
+            except Exception:
+                pass
+
+    CompanionPower.initialize = _power_initialize_patched
+except Exception:
+    pass
+
 try:
     from pyatv.protocols.companion import api as _companion_api
 

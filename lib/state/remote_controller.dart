@@ -184,6 +184,7 @@ class RemoteController extends ChangeNotifier {
       powerState = _normalizePowerState(res['powerState']) ?? powerState;
       await prefs.setString(_kPowerStateKey, powerState ?? 'on');
       _startNowPlayingPolling();
+      await _setPowerState('on'); // live link = TV awake
     } catch (e) {
       status = AtvStatus.idle;
       statusMessage = 'Could not connect: $e';
@@ -357,6 +358,8 @@ class RemoteController extends ChangeNotifier {
         statusMessage = null;
         notifyListeners();
         _startNowPlayingPolling();
+        // A live Companion link means the TV is awake (HA-style detection).
+        _setPowerState('on');
         break;
       case 'connection_lost':
         // Stay on the remote screen; show an in-place reconnect overlay.
@@ -364,6 +367,10 @@ class RemoteController extends ChangeNotifier {
         statusMessage =
             'Connection lost — reconnecting to ${connectedDevice?.name ?? 'Apple TV'}…';
         notifyListeners();
+        // tvOS drops the Companion link when the TV sleeps — the most common
+        // reason for a lost connection is the TV turning off (HA works the
+        // same way). A reconnect flips it back to on.
+        _setPowerState('off');
         break;
       case 'reconnecting':
         status = AtvStatus.connecting;
