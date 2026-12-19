@@ -320,6 +320,7 @@ class RemoteController extends ChangeNotifier {
   static const _kHaTokenKey = 'ha_token';
   static const _kHaEntityKey = 'ha_entity_id';
   static const _kHaLampEntityKey = 'ha_lamp_entity_id';
+  static const _kHaYeelightKey = 'ha_yeelight_entity_id';
 
   bool get haConfigured => ha.configured;
   bool get haActive => _haActive;
@@ -332,6 +333,8 @@ class RemoteController extends ChangeNotifier {
     ha.entityId = prefs.getString(_kHaEntityKey) ?? ha.entityId;
     ha.lampEntityId =
         prefs.getString(_kHaLampEntityKey) ?? ha.lampEntityId;
+    ha.yeelightEntityId =
+        prefs.getString(_kHaYeelightKey) ?? ha.yeelightEntityId;
     // First launch with a seeded config: persist it so later builds (with
     // empty defaults) keep working from private storage.
     if (ha.configured && prefs.getString(_kHaTokenKey) == null) {
@@ -339,6 +342,7 @@ class RemoteController extends ChangeNotifier {
       await prefs.setString(_kHaTokenKey, ha.token);
       await prefs.setString(_kHaEntityKey, ha.entityId);
       await prefs.setString(_kHaLampEntityKey, ha.lampEntityId);
+      await prefs.setString(_kHaYeelightKey, ha.yeelightEntityId);
     }
     if (ha.configured) _startHaPolling();
   }
@@ -348,6 +352,7 @@ class RemoteController extends ChangeNotifier {
     required String token,
     required String entityId,
     String? lampEntityId,
+    String? yeelightEntityId,
   }) async {
     var url = baseUrl.trim();
     if (url.isNotEmpty && !url.startsWith('http')) url = 'http://$url';
@@ -356,11 +361,13 @@ class RemoteController extends ChangeNotifier {
     ha.token = token.trim();
     ha.entityId = entityId.trim();
     if (lampEntityId != null) ha.lampEntityId = lampEntityId.trim();
+    if (yeelightEntityId != null) ha.yeelightEntityId = yeelightEntityId.trim();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kHaUrlKey, ha.baseUrl);
     await prefs.setString(_kHaTokenKey, ha.token);
     await prefs.setString(_kHaEntityKey, ha.entityId);
     await prefs.setString(_kHaLampEntityKey, ha.lampEntityId);
+    await prefs.setString(_kHaYeelightKey, ha.yeelightEntityId);
     _haTimer?.cancel();
     _haTimer = null;
     _haActive = false;

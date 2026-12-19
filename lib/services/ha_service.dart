@@ -36,11 +36,33 @@ class HaTvState {
   bool get isOff => state == 'off' || state == 'standby';
 }
 
+/// Yeelight color bulb state (all REAL feedback, unlike the ESPHome lamp).
+class YeelightState {
+  final bool isOn;
+  final int? brightness; // 0-255
+  final int? kelvin; // 1700-6500
+  final List<int>? rgb;
+  final String? colorMode; // color_temp / hs / rgb
+  final String? effect;
+  final List<String> effects;
+
+  const YeelightState({
+    required this.isOn,
+    this.brightness,
+    this.kelvin,
+    this.rgb,
+    this.colorMode,
+    this.effect,
+    this.effects = const [],
+  });
+}
+
 class HaService {
   String baseUrl;
   String token;
   String entityId;
   String lampEntityId;
+  String yeelightEntityId;
 
   // URL + entities pre-filled for this household (not secrets); the token
   // is entered once in the app and stored on the phone only.
@@ -49,6 +71,7 @@ class HaService {
     this.token = '',
     this.entityId = 'media_player.sejour_sejour',
     this.lampEntityId = 'switch.salon_lampe_chambre_lampe',
+    this.yeelightEntityId = 'light.yeelight_color_0x53646ee',
   });
 
   bool get configured =>
@@ -118,6 +141,74 @@ class HaService {
       return (state == 'on' || state == 'off') ? state : null;
     } catch (_) {
       return null;
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Yeelight color bulb state (real feedback: brightness/kelvin/rgb/effect).
+  Future<YeelightState?> fetchYeelight() async {
+    if (!configured || yeelightEntityId.isEmpty) return null;
+    final client = _client();
+    try {
+      final req = await client
+          .getUrl(Uri.parse('$baseUrl/api/states/$yeelightEntityId'))
+          .timeout(const Duration(seconds: 5));
+      req.headers.set('Authorization', 'Bearer $token');
+      final res = await req.close().timeout(const Duration(seconds: 5));
+      if (res.statusCode != 200) return null;
+      final json = jsonDecode(await res.transform(utf8.decoder).join())
+          as Map<String, dynamic>;
+      final attrs = (json['attributes'] as Map?)?.cast<String, dynamic>() ??
+          const <String, dynamic>{};
+      final rgbRaw = attrs['rgb_color'] as List?;
+      return YeelightState(
+        isOn: json['state']?.toString() == 'on',
+        brightness: (attrs['brightness'] as num?)?.round(),
+        kelvin: (attrs['color_temp_kelvin'] as num?)?.round(),
+        rgb: rgbRaw?.map((e) => (e as num).round()).toList(),
+        colorMode: attrs['color_mode']?.toString(),
+        effect: attrs['effect']?.toString(),
+        effects: (attrs['effect_list'] as List?)
+                ?.map((e) => e.toString())
+                .toList() ??
+            const [],
+      );
+    } catch (_) {
+      return null;
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Full Yeelight control: POST light/turn_on|off with any combination of
+  /// brightness (0-255), kelvin (1700-6500), rgb and effect.
+  Future<bool> yeelightCommand({
+    bool? on,
+    int? brightness,
+    int? kelvin,
+    List<int>? rgb,
+    String? effect,
+  }) async {
+    if (!configured || yeelightEntityId.isEmpty) return false;
+    final service = (on == false) ? 'turn_off' : 'turn_on';
+    final body = <String, dynamic>{'entity_id': yeelightEntityId};
+    if (brightness != null) body['brightness'] = brightness;
+    if (kelvin != null) body['color_temp_kelvin'] = kelvin;
+    if (rgb != null) body['rgb_color'] = rgb;
+    if (effect != null) body['effect'] = effect;
+    final client = _client();
+    try {
+      final req = await client
+          .postUrl(Uri.parse('$baseUrl/api/services/light/$service'))
+          .timeout(const Duration(seconds: 5));
+      req.headers.set('Authorization', 'Bearer $token');
+      req.headers.contentType = ContentType.json;
+      req.write(jsonEncode(body));
+      final res = await req.close().timeout(const Duration(seconds: 6));
+      return res.statusCode == 200;
+    } catch (_) {
+      return false;
     } finally {
       client.close();
     }

@@ -29,6 +29,7 @@ class _HaSettingsDialogState extends State<_HaSettingsDialog> {
   late final TextEditingController _token;
   late final TextEditingController _entity;
   late final TextEditingController _lampEntity;
+  late final TextEditingController _yeelightEntity;
   bool _testing = false;
   String? _testResult;
 
@@ -40,6 +41,8 @@ class _HaSettingsDialogState extends State<_HaSettingsDialog> {
     _entity = TextEditingController(text: widget.controller.ha.entityId);
     _lampEntity =
         TextEditingController(text: widget.controller.ha.lampEntityId);
+    _yeelightEntity =
+        TextEditingController(text: widget.controller.ha.yeelightEntityId);
   }
 
   @override
@@ -48,6 +51,7 @@ class _HaSettingsDialogState extends State<_HaSettingsDialog> {
     _token.dispose();
     _entity.dispose();
     _lampEntity.dispose();
+    _yeelightEntity.dispose();
     super.dispose();
   }
 
@@ -57,6 +61,7 @@ class _HaSettingsDialogState extends State<_HaSettingsDialog> {
       token: _token.text,
       entityId: _entity.text,
       lampEntityId: _lampEntity.text,
+      yeelightEntityId: _yeelightEntity.text,
     );
     if (!test) {
       if (mounted) Navigator.of(context).pop();
@@ -68,6 +73,7 @@ class _HaSettingsDialogState extends State<_HaSettingsDialog> {
     });
     final state = await widget.controller.ha.fetchState();
     final lamp = await widget.controller.ha.fetchLampState();
+    final ye = await widget.controller.ha.fetchYeelight();
     if (!mounted) return;
     setState(() {
       _testing = false;
@@ -76,7 +82,8 @@ class _HaSettingsDialogState extends State<_HaSettingsDialog> {
           : 'OK — TV: ${state.state}'
               '${state.appName != null ? ' · app: ${state.appName}' : ''}'
               '${state.sourceList.isNotEmpty ? ' · ${state.sourceList.length} apps' : ''}'
-              '${lamp != null ? ' · lamp: $lamp' : ''}';
+              '${lamp != null ? ' · lamp: $lamp' : ''}'
+              '${ye != null ? ' · yeelight: ${ye.isOn ? 'on' : 'off'}' : ''}';
     });
   }
 
@@ -105,6 +112,9 @@ class _HaSettingsDialogState extends State<_HaSettingsDialog> {
             const SizedBox(height: 8),
             _field(_lampEntity, 'Lamp switch entity id',
                 'switch.salon_lampe_chambre_lampe'),
+            const SizedBox(height: 8),
+            _field(_yeelightEntity, 'Yeelight entity id',
+                'light.yeelight_color_0x53646ee'),
             if (_testResult != null) ...[
               const SizedBox(height: 10),
               Text(

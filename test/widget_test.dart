@@ -2,9 +2,11 @@ import 'package:appletv_remote/main.dart';
 import 'package:appletv_remote/models/apple_tv_app.dart';
 import 'package:appletv_remote/models/apple_tv_device.dart';
 import 'package:appletv_remote/services/atv_service.dart';
+import 'package:appletv_remote/services/ha_service.dart';
 import 'package:appletv_remote/services/lamp_service.dart';
 import 'package:appletv_remote/state/lamp_controller.dart';
 import 'package:appletv_remote/state/remote_controller.dart';
+import 'package:appletv_remote/state/yeelight_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -94,6 +96,9 @@ Future<void> pumpApp(WidgetTester tester, RemoteController controller) async {
         ChangeNotifierProvider<LampController>(
           create: (_) => LampController(service: FakeLampService()),
         ),
+        ChangeNotifierProvider<YeelightController>(
+          create: (_) => YeelightController(ha: HaService()),
+        ),
       ],
       child: const AtvRemoteApp(),
     ),
@@ -126,6 +131,23 @@ void main() {
     expect(find.byIcon(Icons.lightbulb), findsWidgets);
     expect(find.text('Brightness'), findsOneWidget);
     expect(find.text('Warmth'), findsOneWidget);
+    controller.dispose();
+  });
+
+  testWidgets('yeelight tab shows color controls', (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final controller = RemoteController(service: FakeAtvService());
+    await pumpApp(tester, controller);
+
+    await tester.tap(find.text('Yeelight').last);
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Brightness'), findsOneWidget);
+    expect(find.text('Warmth'), findsOneWidget);
+    expect(find.text('Color'), findsOneWidget);
+    await tester.scrollUntilVisible(
+        find.text('Effect'), 120, scrollable: find.byType(Scrollable).last);
+    expect(find.text('Effect'), findsOneWidget);
     controller.dispose();
   });
 

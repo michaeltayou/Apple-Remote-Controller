@@ -5,8 +5,10 @@ import 'package:provider/provider.dart';
 import 'screens/lamp_screen.dart';
 import 'screens/remote_screen.dart';
 import 'screens/scanner_screen.dart';
+import 'screens/yeelight_screen.dart';
 import 'state/lamp_controller.dart';
 import 'state/remote_controller.dart';
+import 'state/yeelight_controller.dart';
 import 'theme.dart';
 
 Future<void> main() async {
@@ -19,11 +21,13 @@ Future<void> main() async {
   // the TV state polling and the lamp state sync.
   final remoteController = RemoteController();
   final lampController = LampController(ha: remoteController.ha);
+  final yeelightController = YeelightController(ha: remoteController.ha);
   runApp(
     MultiProvider(
       providers: [
         ChangeNotifierProvider.value(value: remoteController),
         ChangeNotifierProvider.value(value: lampController),
+        ChangeNotifierProvider.value(value: yeelightController),
       ],
       child: const AtvRemoteApp(),
     ),
@@ -97,6 +101,7 @@ class _HomeShellState extends State<HomeShell> {
         children: const [
           TvTab(),
           LampScreen(),
+          YeelightScreen(),
         ],
       ),
       bottomNavigationBar: NavigationBar(
@@ -120,6 +125,11 @@ class _HomeShellState extends State<HomeShell> {
             icon: Icon(Icons.lightbulb_outline, color: AppColors.textDim),
             selectedIcon: Icon(Icons.lightbulb, color: Colors.white),
             label: 'Lamp',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.palette_outlined, color: AppColors.textDim),
+            selectedIcon: Icon(Icons.palette, color: Colors.white),
+            label: 'Yeelight',
           ),
         ],
       ),
