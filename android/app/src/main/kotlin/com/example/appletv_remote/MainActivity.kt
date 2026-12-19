@@ -5,6 +5,7 @@ import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import androidx.core.content.ContextCompat
 import com.chaquo.python.PyObject
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
@@ -143,6 +144,69 @@ class MainActivity : FlutterActivity() {
                 result.success(mapOf("ok" to true))
             }
 
+            "isOnHomeWifi" -> {
+                result.success(
+                    mapOf("ok" to TvMediaService.isOnHomeWifi(this, call.argument<String>("deviceHost")))
+                )
+            }
+
+            "startMediaService" -> {
+                val host = call.argument<String>("deviceHost")
+                if (!TvMediaService.isOnHomeWifi(this, host)) {
+                    stopService(android.content.Intent(this, TvMediaService::class.java))
+                    result.success(mapOf("ok" to false, "error" to "not_home_wifi"))
+                    return
+                }
+                TvMediaService.setDismissed(this, false)
+                val i = android.content.Intent(this, TvMediaService::class.java)
+                    .setAction(TvMediaService.ACTION_START)
+                    .putExtra(TvMediaService.EXTRA_LAST_DEVICE,
+                        call.argument<String>("lastDevice"))
+                    .putExtra(TvMediaService.EXTRA_DEVICE_HOST, host)
+                ContextCompat.startForegroundService(this, i)
+                result.success(mapOf("ok" to true))
+            }
+
+            "stopMediaService" -> {
+                val i = android.content.Intent(this, TvMediaService::class.java)
+                    .setAction(TvMediaService.ACTION_STOP)
+                stopService(i)
+                result.success(mapOf("ok" to true))
+            }
+
+            "updateMediaState" -> {
+                val i = android.content.Intent(this, TvMediaService::class.java)
+                    .setAction(TvMediaService.ACTION_UPDATE)
+                    .putExtra(TvMediaService.EXTRA_CONNECTED,
+                        call.argument<Boolean>("connected") ?: false)
+                    .putExtra(TvMediaService.EXTRA_PLAYING,
+                        call.argument<Boolean>("playing") ?: false)
+                    .putExtra(TvMediaService.EXTRA_TITLE,
+                        call.argument<String>("title"))
+                    .putExtra(TvMediaService.EXTRA_SUBTITLE,
+                        call.argument<String>("subtitle"))
+                    .putExtra(TvMediaService.EXTRA_POSITION_MS,
+                        call.argument<Int>("positionMs") ?: 0L)
+                    .putExtra(TvMediaService.EXTRA_DURATION_MS,
+                        call.argument<Int>("durationMs") ?: 0L)
+                    .putExtra(TvMediaService.EXTRA_PICTURE_URL,
+                        call.argument<String>("pictureUrl"))
+                    .putExtra(TvMediaService.EXTRA_HA_TOKEN,
+                        call.argument<String>("haToken"))
+                    .putExtra(TvMediaService.EXTRA_LAST_DEVICE,
+                        call.argument<String>("lastDevice"))
+                    .putExtra(TvMediaService.EXTRA_DEVICE_HOST,
+                        call.argument<String>("deviceHost"))
+                // Service may not be running (toggle off) — starting it here
+                // is harmless while enabled and ignores updates otherwise.
+                if (call.argument<Boolean>("enabled") == true &&
+                    !TvMediaService.isDismissed(this)
+                ) {
+                    ContextCompat.startForegroundService(this, i)
+                }
+                result.success(mapOf("ok" to true))
+            }
+
             else -> result.notImplemented()
         }
     }
@@ -213,11 +277,17 @@ class MainActivity : FlutterActivity() {
 
     override fun onResume() {
         super.onResume()
+        TvMediaService.appInForeground = true
         // Android may freeze the process (and silently kill the Apple TV
         // socket) while backgrounded — let the Python bridge probe/revive.
         scope.launch(Dispatchers.IO) {
             runCatching { pyModule?.callAttr("on_foreground") }
         }
+    }
+
+    override fun onPause() {
+        TvMediaService.appInForeground = false
+        super.onPause()
     }
 
     /**

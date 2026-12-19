@@ -17,7 +17,11 @@ Wake-on-LAN, pairing persists, auto-connect, in-place reconnect overlay,
 hardware volume keys → TV volume); **Apps sheet** ("Detect my apps": ~110
 bundle-ID catalog, launch-probe = detection, saved grid + manual add);
 **Lamp tab** (ESPHome client: persistent session, power/brightness/warmth
-steps ≥300 ms apart, hw volume keys → brightness).
+steps ≥300 ms apart, hw volume keys → brightness); **Yeelight tab** (HA-backed
+power/brightness/kelvin/RGB/effects); **Home Assistant** (optional shared REST
+source for TV/lamp/Yeelight state; token lives only on the phone — never commit);
+**Shade media card** (`TvMediaService`: foreground `MediaSessionCompat` card in
+Android's notification shade + lockscreen + Bluetooth buttons).
 
 ## ⚠️ THE build rule (this bit us ~5 times)
 
@@ -91,6 +95,31 @@ check with `compile(src,'x','exec')` (ast.parse misses `global` errors).
   mDNS cached; ping(7/8) after 20 s idle; ≥300 ms between physical presses.
 - "connecting" status must NOT downgrade reachability (volume-key capture
   flapped otherwise → phone volume leaked).
+
+### Shade media card (`TvMediaService.kt`)
+- Toggle: remote header ⋮ menu → "Shade media controls" (`media_shade_enabled`
+  in SharedPreferences). Android 13+ `POST_NOTIFICATIONS` is requested on enable;
+  if denied, the toggle stays off and a SnackBar links to app settings.
+- On Samsung One UI (Galaxy A53) the card sits at the top of the notification
+  shade under **"Live notifications"** (Previous / Play-Pause / Next + seek bar).
+  SystemUI reads the **live `MediaSessionCompat`**, not just `MediaStyle` — the
+  service must actually be running (`adb shell dumpsys media_session` /
+  `dumpsys activity services com.example.appletv_remote` to verify).
+- Sync: Flutter pushes metadata/artwork on change (`ACTION_UPDATE`, deduped),
+  and the service ALSO polls Python every 4 s (`HandlerThread`) with cold-start
+  reconnect (`ensure_connected`) + small-backwards-jump position smoothing so
+  play/pause/time/artwork stay accurate when the UI is backgrounded. Null art
+  URLs clear `artBitmap` immediately.
+- Wi-Fi gate: the card only runs when the phone's Wi-Fi IPv4 is on the same
+  /24 subnet as the Apple TV (`isOnHomeWifi`, no location permission needed).
+- Buttons: compact 0–2 = Previous / Play-Pause / Next (One UI renders only 3
+  media buttons and has NO expanded media card). A companion `RemoteViews`
+  bar (`VOLUME_NOTIF_ID = 43`, `res/layout/notification_volume.xml`) sits below
+  it with Volume − / Volume + / Sleep.
+- Swipe dismiss: `ACTION_DISMISSED` always persists `dismissed = true` in
+  `tv_media_state` prefs and stops the service (background `ACTION_UPDATE`
+  restarts are blocked in both Kotlin and `MainActivity`). Reopening the app
+  clears it via `ACTION_START` while `media_shade_enabled` is true.
 
 ### UI architecture notes
 - Tabs (TV | Lamp) in `HomeShell` (IndexedStack). Volume-key routing lives in

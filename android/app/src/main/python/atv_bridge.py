@@ -622,6 +622,23 @@ def connect_device(identifier):
         return json.dumps({"ok": False, "error": str(exc)})
 
 
+def ensure_connected(identifier):
+    """Cold-start recovery for background media controls: if the process was
+    killed and the session is gone, quick-scan (2.5s) and reconnect to the
+    saved device identifier."""
+    try:
+        if _atv is not None:
+            return json.dumps({"ok": True, "connected": True, "name": _connected_name})
+        if not identifier:
+            return json.dumps({"ok": False, "error": "no saved device"})
+        if identifier not in _last_scan:
+            _submit(_scan_async(2.5), timeout=20)
+        info = _submit(_connect_async(identifier), timeout=30)
+        return json.dumps({"ok": True, "connected": True, "name": info["name"]})
+    except Exception as exc:
+        return json.dumps({"ok": False, "error": str(exc)})
+
+
 def disconnect():
     global _atv, _connected_identifier, _connected_name, _auto_reconnect
     global _session, _connected_conf

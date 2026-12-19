@@ -107,6 +107,8 @@ dependencies {
     // injects its Python runtime artifacts automatically.
     // Runs blocking pyatv calls off the main thread.
     implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3"
+    // MediaSessionCompat + MediaStyle for the notification-shade media card.
+    implementation "androidx.media:media:1.7.0"
 }
 
 flutter {

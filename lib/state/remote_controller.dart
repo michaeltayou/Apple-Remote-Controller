@@ -14,6 +14,7 @@ enum AtvStatus { initial, scanning, idle, pairing, connecting, connected }
 
 class RemoteController extends ChangeNotifier {
   static const _kLastDeviceKey = 'last_apple_tv_identifier';
+  static const _kLastDeviceHostKey = 'last_apple_tv_host';
   static const _kPowerStateKey = 'apple_tv_power_state';
 
   final AtvService service;
@@ -59,8 +60,19 @@ class RemoteController extends ChangeNotifier {
   Future<void> _init() async {
     final prefs = await SharedPreferences.getInstance();
     powerState = prefs.getString(_kPowerStateKey);
+    mediaShadeEnabled = prefs.getBool(_kMediaShadeKey) ?? false;
     await _loadHaConfig();
     await _requestPermissions();
+    if (mediaShadeEnabled) {
+      try {
+        final lastId = prefs.getString(_kLastDeviceKey);
+        final lastHost = prefs.getString(_kLastDeviceHostKey);
+        if (await Permission.notification.isGranted &&
+            await service.isOnHomeWifi(lastHost)) {
+          await service.startMediaService(lastId, deviceHost: lastHost);
+        }
+      } catch (_) {}
+    }
     // Scan first: pyatv needs a fresh scan config (services/ports) to
     // connect; the credential storage only supplies the credentials.
     await scan();
@@ -181,6 +193,7 @@ class RemoteController extends ChangeNotifier {
       statusMessage = null;
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_kLastDeviceKey, identifier);
+      await prefs.setString(_kLastDeviceHostKey, connectedDevice?.address ?? '');
       // Prefer the state reported by the bridge; keep our tracked value if
       // the bridge couldn't determine it.
       powerState = _normalizePowerState(res['powerState']) ?? powerState;
@@ -202,6 +215,15 @@ class RemoteController extends ChangeNotifier {
   /// connection (Android freezes background apps and their sockets).
   Future<void> notifyForeground() async {
     await service.onForeground();
+    if (mediaShadeEnabled) {
+      try {
+        await service.startMediaService(
+          connectedDevice?.identifier,
+          deviceHost: _mediaDeviceHost,
+        );
+        await _syncMediaShade(force: true);
+      } catch (_) {}
+    }
   }
 
   /// Disconnect and return to the scanner (switch device).
@@ -305,6 +327,106 @@ class RemoteController extends ChangeNotifier {
   /// screen stays put through reconnects; only an explicit disconnect or
   /// device switch ends the session.
   bool get hasSession => connectedDevice != null;
+
+  // ------------------------------------------------------ shade media card
+
+  /// Spotify-style media card in Android's notification shade (native
+  /// foreground MediaSession service). Persisted per install.
+  bool mediaShadeEnabled = false;
+
+  /// Why enabling the card failed: 'permission_denied' or 'not_home_wifi'.
+  String? mediaShadeError;
+  static const _kMediaShadeKey = 'media_shade_enabled';
+  String? _lastShadeSignature;
+  DateTime _lastShadeSentAt = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _lastWifiCheckAt = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _homeWifiOk = true;
+
+  String? get _mediaDeviceHost {
+    final addr = connectedDevice?.address;
+    if (addr != null && addr.isNotEmpty) return addr;
+    final haUri = Uri.tryParse(ha.baseUrl);
+    return haUri?.host;
+  }
+
+  Future<bool> setMediaShadeEnabled(bool enable) async {
+    mediaShadeError = null;
+    if (enable) {
+      // Android 13+ runtime notification permission for the shade card.
+      try {
+        final status = await Permission.notification.request();
+        if (!status.isGranted) {
+          mediaShadeError = 'permission_denied';
+          return false;
+        }
+      } catch (_) {}
+      try {
+        if (!await service.isOnHomeWifi(_mediaDeviceHost)) {
+          mediaShadeError = 'not_home_wifi';
+          return false;
+        }
+      } catch (_) {}
+    }
+    mediaShadeEnabled = enable;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kMediaShadeKey, enable);
+    if (enable) {
+      await service.startMediaService(
+        connectedDevice?.identifier,
+        deviceHost: _mediaDeviceHost,
+      );
+      await _syncMediaShade(force: true);
+    } else {
+      await service.stopMediaService();
+    }
+    notifyListeners();
+    return true;
+  }
+
+  Future<void> _syncMediaShade({bool force = false}) async {
+    if (!mediaShadeEnabled) return;
+    final now = DateTime.now();
+    if (force || now.difference(_lastWifiCheckAt) > const Duration(seconds: 15)) {
+      _lastWifiCheckAt = now;
+      try {
+        _homeWifiOk = await service.isOnHomeWifi(_mediaDeviceHost);
+      } catch (_) {}
+    }
+    if (!_homeWifiOk) return;
+
+    final np = nowPlaying;
+    final connected = status == AtvStatus.connected;
+    final playing = np?.isPlaying ?? false;
+    final title = np?.title ?? connectedDevice?.name ?? 'Apple TV Remote';
+    final subtitle = np?.subtitle ?? np?.appName ?? 'Not playing';
+    final positionMs = (np?.position ?? 0) * 1000;
+    final durationMs = (np?.totalTime ?? 0) * 1000;
+    // Push on any state/metadata change (or a >4 s seek), plus a 15 s keepalive.
+    final signature = '$connected|$playing|$title|$subtitle|${np?.pictureUrl}|'
+        '${(positionMs / 4000).round()}|$durationMs';
+    if (!force &&
+        signature == _lastShadeSignature &&
+        now.difference(_lastShadeSentAt) < const Duration(seconds: 15)) {
+      return;
+    }
+    _lastShadeSignature = signature;
+    _lastShadeSentAt = now;
+    try {
+      await service.updateMediaState(
+        enabled: true,
+        connected: connected,
+        playing: playing,
+        title: title,
+        subtitle: subtitle,
+        positionMs: positionMs,
+        durationMs: durationMs,
+        pictureUrl: np?.pictureUrl,
+        haToken: ha.configured ? ha.token : null,
+        lastDevice: connectedDevice?.identifier,
+        deviceHost: _mediaDeviceHost,
+      );
+    } catch (_) {}
+  }
 
   // ------------------------------------------------------------ Home Assistant
 
@@ -420,6 +542,7 @@ class RemoteController extends ChangeNotifier {
       );
     }
     notifyListeners();
+    _syncMediaShade();
   }
 
   /// Launch an app by its HA source name (works for every app HA lists).
@@ -455,6 +578,7 @@ class RemoteController extends ChangeNotifier {
       if (!seekDragActive) {
         nowPlaying = info;
         notifyListeners();
+        _syncMediaShade();
       }
     } catch (_) {
       // Metadata hiccup — keep the last known info.

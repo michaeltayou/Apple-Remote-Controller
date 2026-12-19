@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 
 import '../state/remote_controller.dart';
@@ -307,20 +308,67 @@ class _Header extends StatelessWidget {
         PopupMenuButton<String>(
           tooltip: 'Device options',
           iconColor: AppColors.text,
-          onSelected: (value) {
-            if (value == 'ha') {
-              showHaSettingsDialog(
-                  context, context.read<RemoteController>());
+          onSelected: (value) async {
+            final controller = context.read<RemoteController>();
+            if (value == 'media_shade') {
+              final enable = !controller.mediaShadeEnabled;
+              final ok = await controller.setMediaShadeEnabled(enable);
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      !ok
+                          ? controller.mediaShadeError == 'not_home_wifi'
+                              ? 'Connect this phone to your home Wi-Fi to use the media playback card.'
+                              : 'Allow notifications for Apple TV Remote in system settings to show the media card.'
+                          : enable
+                              ? 'Media playback card enabled in the notification shade.'
+                              : 'Media playback card disabled.',
+                    ),
+                    action: !ok
+                        ? const SnackBarAction(
+                            label: 'Settings',
+                            onPressed: openAppSettings,
+                          )
+                        : null,
+                  ),
+                );
+              }
+            }
+            if (value == 'ha' && context.mounted) {
+              showHaSettingsDialog(context, controller);
             }
             if (value == 'switch') onSwitchDevice();
             if (value == 'unpair') onUnpair();
           },
-          itemBuilder: (context) => const [
-            PopupMenuItem(
-                value: 'ha', child: Text('Home Assistant setup…')),
-            PopupMenuItem(value: 'switch', child: Text('Switch Device')),
-            PopupMenuItem(value: 'unpair', child: Text('Unpair this Apple TV')),
-          ],
+          itemBuilder: (context) {
+            final shadeOn =
+                context.watch<RemoteController>().mediaShadeEnabled;
+            return [
+              PopupMenuItem(
+                value: 'media_shade',
+                child: Row(
+                  children: [
+                    Icon(
+                      shadeOn
+                          ? Icons.check_box
+                          : Icons.check_box_outline_blank,
+                      color: AppColors.accent,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 10),
+                    const Text('Shade media controls'),
+                  ],
+                ),
+              ),
+              const PopupMenuItem(
+                  value: 'ha', child: Text('Home Assistant setup…')),
+              const PopupMenuItem(
+                  value: 'switch', child: Text('Switch Device')),
+              const PopupMenuItem(
+                  value: 'unpair', child: Text('Unpair this Apple TV')),
+            ];
+          },
         ),
       ],
     );

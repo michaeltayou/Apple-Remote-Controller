@@ -41,6 +41,51 @@ class AtvService {
     }
   }
 
+  // ------------------------------------------------- shade media card
+
+  Future<bool> isOnHomeWifi(String? deviceHost) async {
+    final res = await _invoke('isOnHomeWifi', {'deviceHost': deviceHost});
+    return res['ok'] == true;
+  }
+
+  Future<Map<String, dynamic>> startMediaService(
+    String? lastDevice, {
+    String? deviceHost,
+  }) =>
+      _invoke('startMediaService', {
+        'lastDevice': lastDevice,
+        'deviceHost': deviceHost,
+      });
+
+  Future<void> stopMediaService() => _invoke('stopMediaService');
+
+  Future<void> updateMediaState({
+    required bool enabled,
+    required bool connected,
+    required bool playing,
+    required String title,
+    required String subtitle,
+    required int positionMs,
+    required int durationMs,
+    String? pictureUrl,
+    String? haToken,
+    String? lastDevice,
+    String? deviceHost,
+  }) =>
+      _invoke('updateMediaState', {
+        'enabled': enabled,
+        'connected': connected,
+        'playing': playing,
+        'title': title,
+        'subtitle': subtitle,
+        'positionMs': positionMs,
+        'durationMs': durationMs,
+        'pictureUrl': pictureUrl,
+        'haToken': haToken,
+        'lastDevice': lastDevice,
+        'deviceHost': deviceHost,
+      });
+
   /// Ask native to intercept (or release) the hardware volume keys.
   Future<void> setVolumeKeyCapture(bool capture) async {
     try {
