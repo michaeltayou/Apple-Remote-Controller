@@ -52,12 +52,14 @@ class TvMediaService : android.app.Service() {
         const val CHANNEL_ID = "tv_media"
         const val NOTIF_ID = 42
         const val VOLUME_NOTIF_ID = 43
+        const val LAMP_NOTIF_ID = 44
         const val ACTION_START = "com.example.appletv_remote.media.START"
         const val ACTION_STOP = "com.example.appletv_remote.media.STOP"
         const val ACTION_CMD = "com.example.appletv_remote.media.CMD"
         const val ACTION_UPDATE = "com.example.appletv_remote.media.UPDATE"
         const val ACTION_DISMISSED = "com.example.appletv_remote.media.DISMISSED"
         const val ACTION_VOLUME_DISMISSED = "com.example.appletv_remote.media.VOLUME_DISMISSED"
+        const val ACTION_LAMP_DISMISSED = "com.example.appletv_remote.media.LAMP_DISMISSED"
         const val EXTRA_CMD = "cmd"
         const val EXTRA_CONNECTED = "connected"
         const val EXTRA_PLAYING = "playing"
@@ -67,6 +69,8 @@ class TvMediaService : android.app.Service() {
         const val EXTRA_DURATION_MS = "duration_ms"
         const val EXTRA_PICTURE_URL = "picture_url"
         const val EXTRA_HA_TOKEN = "ha_token"
+        const val EXTRA_HA_URL = "ha_url"
+        const val EXTRA_LAMP_ENTITY = "lamp_entity"
         const val EXTRA_LAST_DEVICE = "last_device"
         const val EXTRA_DEVICE_HOST = "device_host"
 
@@ -142,10 +146,16 @@ class TvMediaService : android.app.Service() {
     @Volatile private var artBitmap: Bitmap? = null
     @Volatile private var lastArtUrl: String? = null
     @Volatile private var volumeDismissed = false
+    @Volatile private var lampDismissed = false
+    @Volatile private var haUrl: String? = null
+    @Volatile private var haToken: String? = null
+    @Volatile private var lampEntity = "switch.salon_lampe_chambre_lampe"
+    @Volatile private var lampOn: Boolean? = null
 
     private val syncRunnable = object : Runnable {
         override fun run() {
             requestPythonRefresh()
+            executor.execute { refreshLampState() }
             syncHandler?.postDelayed(this, 4000)
         }
     }
@@ -175,11 +185,19 @@ class TvMediaService : android.app.Service() {
         val prefs = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
         lastDevice = prefs.getString("flutter.last_apple_tv_identifier", null)
         deviceHost = prefs.getString("flutter.last_apple_tv_host", null)
+        prefs.getString("flutter.ha_base_url", null)?.let { haUrl = it.trimEnd('/') }
+        prefs.getString("flutter.ha_token", null)?.let { haToken = it }
+        prefs.getString("flutter.ha_lamp_entity_id", null)
+            ?.takeIf { it.isNotEmpty() }?.let { lampEntity = it }
 
         dismissReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 if (intent?.action == ACTION_VOLUME_DISMISSED) {
                     volumeDismissed = true
+                    return
+                }
+                if (intent?.action == ACTION_LAMP_DISMISSED) {
+                    lampDismissed = true
                     return
                 }
                 if (intent?.action != ACTION_DISMISSED) return
@@ -196,6 +214,7 @@ class TvMediaService : android.app.Service() {
             IntentFilter().apply {
                 addAction(ACTION_DISMISSED)
                 addAction(ACTION_VOLUME_DISMISSED)
+                addAction(ACTION_LAMP_DISMISSED)
             },
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
@@ -215,11 +234,16 @@ class TvMediaService : android.app.Service() {
             ACTION_START -> {
                 setDismissed(this, false)
                 volumeDismissed = false
+                lampDismissed = false
             }
             ACTION_CMD -> {
                 setDismissed(this, false)
                 val cmd = intent.getStringExtra(EXTRA_CMD) ?: return START_NOT_STICKY
-                onCommand(cmd)
+                if (cmd == "lamp_toggle") {
+                    onLampToggle()
+                } else {
+                    onCommand(cmd)
+                }
             }
             ACTION_UPDATE -> {
                 if (isDismissed(this)) {
@@ -234,6 +258,9 @@ class TvMediaService : android.app.Service() {
                 durationMs = intent.getLongExtra(EXTRA_DURATION_MS, durationMs)
                 lastDevice = intent.getStringExtra(EXTRA_LAST_DEVICE) ?: lastDevice
                 deviceHost = intent.getStringExtra(EXTRA_DEVICE_HOST) ?: deviceHost
+                intent.getStringExtra(EXTRA_HA_URL)?.let { haUrl = it.trimEnd('/') }
+                intent.getStringExtra(EXTRA_HA_TOKEN)?.let { haToken = it }
+                intent.getStringExtra(EXTRA_LAMP_ENTITY)?.takeIf { it.isNotEmpty() }?.let { lampEntity = it }
                 if (durationMs > 0) {
                     val incoming = intent.getLongExtra(EXTRA_POSITION_MS, positionMs)
                     val live = currentPositionMs()
@@ -304,6 +331,61 @@ class TvMediaService : android.app.Service() {
             } catch (_: Exception) {
                 // Keep the notification alive even if a command fails.
             }
+        }
+    }
+
+    private fun onLampToggle() {
+        executor.execute {
+            val base = haUrl ?: return@execute
+            val token = haToken ?: return@execute
+            val targetOn = !(lampOn ?: false)
+            lampOn = targetOn // optimistic UI update
+            updateSessionAndNotification()
+            try {
+                val service = if (targetOn) "turn_on" else "turn_off"
+                val conn = (URL("$base/api/services/switch/$service").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    setRequestProperty("Authorization", "Bearer $token")
+                    setRequestProperty("Content-Type", "application/json")
+                    doOutput = true
+                    connectTimeout = 4000
+                    readTimeout = 5000
+                }
+                conn.outputStream.bufferedWriter().use {
+                    it.write(JSONObject().put("entity_id", lampEntity).toString())
+                }
+                conn.responseCode
+                conn.disconnect()
+            } catch (_: Exception) {
+            }
+            Thread.sleep(1200)
+            refreshLampState()
+        }
+    }
+
+    private fun refreshLampState() {
+        val base = haUrl ?: return
+        val token = haToken ?: return
+        if (!isOnHomeWifi(this, deviceHost)) return
+        try {
+            val conn = (URL("$base/api/states/$lampEntity").openConnection() as HttpURLConnection).apply {
+                setRequestProperty("Authorization", "Bearer $token")
+                connectTimeout = 3000
+                readTimeout = 3000
+            }
+            if (conn.responseCode == 200) {
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                val state = JSONObject(body).optString("state")
+                if (state == "on" || state == "off") {
+                    val newOn = state == "on"
+                    if (newOn != lampOn) {
+                        lampOn = newOn
+                        updateSessionAndNotification()
+                    }
+                }
+            }
+            conn.disconnect()
+        } catch (_: Exception) {
         }
     }
 
@@ -448,6 +530,52 @@ class TvMediaService : android.app.Service() {
         if (!isDismissed(this) && !volumeDismissed) {
             nm.notify(VOLUME_NOTIF_ID, buildVolumeNotification())
         }
+        if (!isDismissed(this) && !lampDismissed && haUrl != null && haToken != null) {
+            nm.notify(LAMP_NOTIF_ID, buildLampNotification())
+        }
+    }
+
+    /** Companion row to switch the ESPHome lamp on/off via Home Assistant. */
+    private fun buildLampNotification(): Notification {
+        val openApp = PendingIntent.getActivity(
+            this,
+            0,
+            packageManager.getLaunchIntentForPackage(packageName),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val views = android.widget.RemoteViews(packageName, R.layout.notification_lamp).apply {
+            setTextViewText(
+                R.id.lamp_status,
+                when (lampOn) {
+                    true -> "On — tap bulb to turn off"
+                    false -> "Off — tap bulb to turn on"
+                    null -> "Tap bulb to toggle"
+                },
+            )
+            setInt(
+                R.id.btn_lamp_power,
+                "setBackgroundResource",
+                if (lampOn == true) R.drawable.lamp_btn_on_bg else R.drawable.volume_btn_bg,
+            )
+            setOnClickPendingIntent(R.id.btn_lamp_power, cmdPendingIntent("lamp_toggle"))
+        }
+        val dismiss = PendingIntent.getBroadcast(
+            this,
+            2,
+            Intent(ACTION_LAMP_DISMISSED).setPackage(packageName),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Bedside lamp")
+            .setContentIntent(openApp)
+            .setDeleteIntent(dismiss)
+            .setCustomContentView(views)
+            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            .setOngoing(false)
+            .setShowWhen(false)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .build()
     }
 
     /** Companion bar so One UI's 3-button media card still has volume keys. */
@@ -585,6 +713,7 @@ class TvMediaService : android.app.Service() {
         session?.release()
         session = null
         getSystemService(NotificationManager::class.java)?.cancel(VOLUME_NOTIF_ID)
+        getSystemService(NotificationManager::class.java)?.cancel(LAMP_NOTIF_ID)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }

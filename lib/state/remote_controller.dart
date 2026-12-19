@@ -69,7 +69,13 @@ class RemoteController extends ChangeNotifier {
         final lastHost = prefs.getString(_kLastDeviceHostKey);
         if (await Permission.notification.isGranted &&
             await service.isOnHomeWifi(lastHost)) {
-          await service.startMediaService(lastId, deviceHost: lastHost);
+          await service.startMediaService(
+            lastId,
+            deviceHost: lastHost,
+            haUrl: ha.baseUrl,
+            haToken: ha.configured ? ha.token : null,
+            lampEntity: ha.lampEntityId,
+          );
         }
       } catch (_) {}
     }
@@ -220,6 +226,9 @@ class RemoteController extends ChangeNotifier {
         await service.startMediaService(
           connectedDevice?.identifier,
           deviceHost: _mediaDeviceHost,
+          haUrl: ha.baseUrl,
+          haToken: ha.configured ? ha.token : null,
+          lampEntity: ha.lampEntityId,
         );
         await _syncMediaShade(force: true);
       } catch (_) {}
@@ -374,6 +383,9 @@ class RemoteController extends ChangeNotifier {
       await service.startMediaService(
         connectedDevice?.identifier,
         deviceHost: _mediaDeviceHost,
+        haUrl: ha.baseUrl,
+        haToken: ha.configured ? ha.token : null,
+        lampEntity: ha.lampEntityId,
       );
       await _syncMediaShade(force: true);
     } else {

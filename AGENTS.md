@@ -113,9 +113,9 @@ check with `compile(src,'x','exec')` (ast.parse misses `global` errors).
 - Wi-Fi gate: the card only runs when the phone's Wi-Fi IPv4 is on the same
   /24 subnet as the Apple TV (`isOnHomeWifi`, no location permission needed).
 - Buttons: compact 0–2 = Previous / Play-Pause / Next (One UI renders only 3
-  media buttons and has NO expanded media card). A companion `RemoteViews`
-  bar (`VOLUME_NOTIF_ID = 43`, `res/layout/notification_volume.xml`) sits below
-  it with Volume − / Volume + / Sleep.
+  media buttons and has NO expanded media card). Companion `RemoteViews` rows
+  sit below it: Volume − / + / Sleep (`VOLUME_NOTIF_ID = 43`) and Bedside lamp
+  on/off (`LAMP_NOTIF_ID = 44`, toggled via HA `switch/<lampEntityId>`).
 - Swipe dismiss: `ACTION_DISMISSED` always persists `dismissed = true` in
   `tv_media_state` prefs and stops the service (background `ACTION_UPDATE`
   restarts are blocked in both Kotlin and `MainActivity`). Reopening the app

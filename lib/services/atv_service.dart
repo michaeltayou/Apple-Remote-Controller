@@ -51,10 +51,16 @@ class AtvService {
   Future<Map<String, dynamic>> startMediaService(
     String? lastDevice, {
     String? deviceHost,
+    String? haUrl,
+    String? haToken,
+    String? lampEntity,
   }) =>
       _invoke('startMediaService', {
         'lastDevice': lastDevice,
         'deviceHost': deviceHost,
+        'haUrl': haUrl,
+        'haToken': haToken,
+        'lampEntity': lampEntity,
       });
 
   Future<void> stopMediaService() => _invoke('stopMediaService');
@@ -71,6 +77,8 @@ class AtvService {
     String? haToken,
     String? lastDevice,
     String? deviceHost,
+    String? haUrl,
+    String? lampEntity,
   }) =>
       _invoke('updateMediaState', {
         'enabled': enabled,
@@ -84,6 +92,8 @@ class AtvService {
         'haToken': haToken,
         'lastDevice': lastDevice,
         'deviceHost': deviceHost,
+        'haUrl': haUrl,
+        'lampEntity': lampEntity,
       });
 
   /// Ask native to intercept (or release) the hardware volume keys.

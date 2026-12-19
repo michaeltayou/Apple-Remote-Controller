@@ -163,6 +163,9 @@ class MainActivity : FlutterActivity() {
                     .putExtra(TvMediaService.EXTRA_LAST_DEVICE,
                         call.argument<String>("lastDevice"))
                     .putExtra(TvMediaService.EXTRA_DEVICE_HOST, host)
+                    .putExtra(TvMediaService.EXTRA_HA_URL, call.argument<String>("haUrl"))
+                    .putExtra(TvMediaService.EXTRA_HA_TOKEN, call.argument<String>("haToken"))
+                    .putExtra(TvMediaService.EXTRA_LAMP_ENTITY, call.argument<String>("lampEntity"))
                 ContextCompat.startForegroundService(this, i)
                 result.success(mapOf("ok" to true))
             }
@@ -197,6 +200,10 @@ class MainActivity : FlutterActivity() {
                         call.argument<String>("lastDevice"))
                     .putExtra(TvMediaService.EXTRA_DEVICE_HOST,
                         call.argument<String>("deviceHost"))
+                    .putExtra(TvMediaService.EXTRA_HA_URL,
+                        call.argument<String>("haUrl"))
+                    .putExtra(TvMediaService.EXTRA_LAMP_ENTITY,
+                        call.argument<String>("lampEntity"))
                 // Service may not be running (toggle off) — starting it here
                 // is harmless while enabled and ignores updates otherwise.
                 if (call.argument<Boolean>("enabled") == true &&
