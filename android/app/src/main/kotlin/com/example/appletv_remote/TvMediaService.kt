@@ -49,7 +49,10 @@ import kotlin.math.abs
 class TvMediaService : android.app.Service() {
 
     companion object {
-        const val CHANNEL_ID = "tv_media"
+        // v2 channel: DEFAULT importance so the rows show on the lock screen.
+        // Channel settings can't change once created, hence a new ID
+        // (still silent — no sound is configured).
+        const val CHANNEL_ID = "tv_media_v2"
         const val NOTIF_ID = 42
         const val VOLUME_NOTIF_ID = 43
         const val LAMP_NOTIF_ID = 44
@@ -189,6 +192,10 @@ class TvMediaService : android.app.Service() {
         prefs.getString("flutter.ha_token", null)?.let { haToken = it }
         prefs.getString("flutter.ha_lamp_entity_id", null)
             ?.takeIf { it.isNotEmpty() }?.let { lampEntity = it }
+        // Start from the last persisted lamp state so the notification label
+        // matches the widget before the first HA poll.
+        lampOn = getSharedPreferences(LampWidgetProvider.PREFS_NAME, MODE_PRIVATE)
+            .getBoolean(LampWidgetProvider.KEY_LAMP_ON, false)
 
         dismissReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
@@ -335,57 +342,23 @@ class TvMediaService : android.app.Service() {
     }
 
     private fun onLampToggle() {
-        executor.execute {
-            val base = haUrl ?: return@execute
-            val token = haToken ?: return@execute
-            val targetOn = !(lampOn ?: false)
-            lampOn = targetOn // optimistic UI update
-            updateSessionAndNotification()
-            try {
-                val service = if (targetOn) "turn_on" else "turn_off"
-                val conn = (URL("$base/api/services/switch/$service").openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    setRequestProperty("Authorization", "Bearer $token")
-                    setRequestProperty("Content-Type", "application/json")
-                    doOutput = true
-                    connectTimeout = 4000
-                    readTimeout = 5000
-                }
-                conn.outputStream.bufferedWriter().use {
-                    it.write(JSONObject().put("entity_id", lampEntity).toString())
-                }
-                conn.responseCode
-                conn.disconnect()
-            } catch (_: Exception) {
-            }
-            Thread.sleep(1200)
-            refreshLampState()
-        }
+        val targetOn = !(lampOn ?: false)
+        lampOn = targetOn // optimistic update for the notification
+        // Single command path: HA POST + persist + widget update + confirm.
+        LampWidgetProvider.setLampPower(this, targetOn)
+        updateSessionAndNotification()
     }
 
     private fun refreshLampState() {
-        val base = haUrl ?: return
-        val token = haToken ?: return
+        if (haUrl == null || haToken == null) return
         if (!isOnHomeWifi(this, deviceHost)) return
-        try {
-            val conn = (URL("$base/api/states/$lampEntity").openConnection() as HttpURLConnection).apply {
-                setRequestProperty("Authorization", "Bearer $token")
-                connectTimeout = 3000
-                readTimeout = 3000
-            }
-            if (conn.responseCode == 200) {
-                val body = conn.inputStream.bufferedReader().use { it.readText() }
-                val state = JSONObject(body).optString("state")
-                if (state == "on" || state == "off") {
-                    val newOn = state == "on"
-                    if (newOn != lampOn) {
-                        lampOn = newOn
-                        updateSessionAndNotification()
-                    }
-                }
-            }
-            conn.disconnect()
-        } catch (_: Exception) {
+        val newOn = LampWidgetProvider.fetchLampState(this) ?: return
+        if (newOn != lampOn) {
+            lampOn = newOn
+            getSharedPreferences(LampWidgetProvider.PREFS_NAME, MODE_PRIVATE)
+                .edit().putBoolean(LampWidgetProvider.KEY_LAMP_ON, newOn).apply()
+            updateSessionAndNotification()
+            LampWidgetProvider.updateAll(this)
         }
     }
 
@@ -565,11 +538,24 @@ class TvMediaService : android.app.Service() {
             Intent(ACTION_LAMP_DISMISSED).setPackage(packageName),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val statusText = when (lampOn) {
+            true -> "On — tap to turn off"
+            false -> "Off — tap to turn on"
+            null -> "Tap to toggle"
+        }
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("Bedside lamp")
+            .setContentText(statusText)
             .setContentIntent(openApp)
             .setDeleteIntent(dismiss)
+            // Standard action button: this is what makes the toggle usable
+            // from the lock screen (One UI renders actions on the lockscreen).
+            .addAction(
+                R.drawable.ic_lightbulb,
+                if (lampOn == true) "Turn off" else "Turn on",
+                cmdPendingIntent("lamp_toggle"),
+            )
             .setCustomContentView(views)
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())
             .setOngoing(false)
@@ -667,6 +653,13 @@ class TvMediaService : android.app.Service() {
             )
             .addAction(
                 NotificationCompat.Action.Builder(
+                    R.drawable.ic_lightbulb,
+                    if (lampOn == true) "Lamp off" else "Lamp on",
+                    cmdPendingIntent("lamp_toggle"),
+                ).build(),
+            )
+            .addAction(
+                NotificationCompat.Action.Builder(
                     android.R.drawable.ic_media_next, "Next", cmdPendingIntent("next")
                 ).build(),
             )
@@ -693,10 +686,12 @@ class TvMediaService : android.app.Service() {
             val channel = NotificationChannel(
                 CHANNEL_ID,
                 "Apple TV controls",
-                NotificationManager.IMPORTANCE_LOW,
+                NotificationManager.IMPORTANCE_DEFAULT,
             ).apply {
                 description = "Now playing and Apple TV controls"
                 setShowBadge(false)
+                // Stay silent: the rows are informational, not alerts.
+                setSound(null, null)
             }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }

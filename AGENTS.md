@@ -100,6 +100,12 @@ check with `compile(src,'x','exec')` (ast.parse misses `global` errors).
 - Toggle: remote header ⋮ menu → "Shade media controls" (`media_shade_enabled`
   in SharedPreferences). Android 13+ `POST_NOTIFICATIONS` is requested on enable;
   if denied, the toggle stays off and a SnackBar links to app settings.
+- Lock screen: rows use channel `tv_media_v2` (DEFAULT importance, no sound) +
+  `VISIBILITY_PUBLIC`; the lamp row also carries a standard action button
+  (`Turn on`/`Turn off`) because One UI renders action buttons on the lock
+  screen but not custom-view buttons. Samsung needs Settings → Lock screen →
+  Notifications → "Show silent notifications" ON (`lock_screen_show_silent_
+  notifications` = 1).
 - On Samsung One UI (Galaxy A53) the card sits at the top of the notification
   shade under **"Live notifications"** (Previous / Play-Pause / Next + seek bar).
   SystemUI reads the **live `MediaSessionCompat`**, not just `MediaStyle` — the
@@ -112,10 +118,24 @@ check with `compile(src,'x','exec')` (ast.parse misses `global` errors).
   URLs clear `artBitmap` immediately.
 - Wi-Fi gate: the card only runs when the phone's Wi-Fi IPv4 is on the same
   /24 subnet as the Apple TV (`isOnHomeWifi`, no location permission needed).
-- Buttons: compact 0–2 = Previous / Play-Pause / Next (One UI renders only 3
-  media buttons and has NO expanded media card). Companion `RemoteViews` rows
-  sit below it: Volume − / + / Sleep (`VOLUME_NOTIF_ID = 43`) and Bedside lamp
-  on/off (`LAMP_NOTIF_ID = 44`, toggled via HA `switch/<lampEntityId>`).
+- **LockStar lock-screen widget** (`LampWidgetProvider.kt`): real AppWidget with
+  ON/OFF buttons. LockStar (Good Lock) supports third-party widgets on the
+  lock screen (since the 2023-08 update; still present in One UI 7 — which
+  REMOVED LockStar's notification styling, so widgets are the only app surface
+  there). Taps = explicit broadcasts to the (non-exported) provider → HA
+  `switch/<lampEntityId>` POST directly (no service/Python needed) → state
+  persisted in `tv_media_state/lamp_on` → widget + service rows update. Add
+  via Good Lock → LockStar → widget picker ("Bedside lamp"). Verified pattern:
+  this lock screen hides ALL notification rows, so actionable notifications do
+  NOT appear there; the widget does.
+- Buttons: compact 0–2 = Previous / Play-Pause / **Lamp** (One UI's lockscreen
+  media widget renders only 3 buttons; the lamp toggle lives there so it is
+  usable from the lock screen). Expanded 3–6 = Next / Volume − / Volume + /
+  Sleep. Companion `RemoteViews` rows sit below the card: Volume −/+ / Sleep
+  (`VOLUME_NOTIF_ID = 43`) and Bedside lamp on/off (`LAMP_NOTIF_ID = 44`,
+  toggled via HA `switch/<lampEntityId>`; also carries a standard action so it
+  shows a Turn on/off button in the shade and on lock screens that DO render
+  notification rows).
 - Swipe dismiss: `ACTION_DISMISSED` always persists `dismissed = true` in
   `tv_media_state` prefs and stops the service (background `ACTION_UPDATE`
   restarts are blocked in both Kotlin and `MainActivity`). Reopening the app
