@@ -2,11 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
-import 'screens/lamp_screen.dart';
+import 'screens/bedroom_light_screen.dart';
+import 'screens/living_room_screen.dart';
 import 'screens/remote_screen.dart';
 import 'screens/scanner_screen.dart';
-import 'screens/yeelight_screen.dart';
 import 'state/lamp_controller.dart';
+import 'state/bedroom_light_controller.dart';
 import 'state/remote_controller.dart';
 import 'state/yeelight_controller.dart';
 import 'theme.dart';
@@ -17,17 +18,19 @@ Future<void> main() async {
     DeviceOrientation.portraitUp,
     DeviceOrientation.portraitDown,
   ]);
-  // One shared HA client: configured once (TV tab settings), used by both
-  // the TV state polling and the lamp state sync.
+  // One shared HA client serves TV state and both HA-backed room lights.
   final remoteController = RemoteController();
   final lampController = LampController(ha: remoteController.ha);
   final yeelightController = YeelightController(ha: remoteController.ha);
+  final bedroomLightController =
+      BedroomLightController(ha: remoteController.ha);
   runApp(
     MultiProvider(
       providers: [
         ChangeNotifierProvider.value(value: remoteController),
         ChangeNotifierProvider.value(value: lampController),
         ChangeNotifierProvider.value(value: yeelightController),
+        ChangeNotifierProvider.value(value: bedroomLightController),
       ],
       child: const AtvRemoteApp(),
     ),
@@ -48,7 +51,7 @@ class AtvRemoteApp extends StatelessWidget {
   }
 }
 
-/// Bottom-tab shell: [TV] the Apple TV remote, [Lamp] the living-room lamp.
+/// Bottom tabs: TV, the Living Room light hub, and the Bedroom.
 /// IndexedStack keeps both tabs alive (connections and scroll state persist).
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
@@ -61,35 +64,44 @@ class _HomeShellState extends State<HomeShell> {
   int _tab = 0;
   late final RemoteController _remote;
   late final LampController _lamp;
+  late final BedroomLightController _bedroom;
 
   @override
   void initState() {
     super.initState();
     _remote = context.read<RemoteController>();
     _lamp = context.read<LampController>();
-    // Hardware volume keys: TV volume on the TV tab, lamp brightness on the
-    // Lamp tab (routed here; capture enabled only when the target is live).
+    _bedroom = context.read<BedroomLightController>();
+    // Hardware volume keys route to TV volume, living-room lamp brightness,
+    // or bedroom bulb brightness according to the selected bottom tab.
     _remote.service.onVolumeKey = (direction) {
       if (_tab == 0) {
         _remote.handleVolumeKey(direction);
       } else {
-        _lamp.handleVolumeKey(direction);
+        if (_tab == 1) {
+          _lamp.handleVolumeKey(direction);
+        } else {
+          _bedroom.brightnessStep(direction == 'up' ? 1 : -1);
+        }
       }
     };
     _remote.addListener(_syncVolumeCapture);
     _lamp.addListener(_syncVolumeCapture);
+    _bedroom.addListener(_syncVolumeCapture);
   }
 
   @override
   void dispose() {
     _remote.removeListener(_syncVolumeCapture);
     _lamp.removeListener(_syncVolumeCapture);
+    _bedroom.removeListener(_syncVolumeCapture);
     super.dispose();
   }
 
   void _syncVolumeCapture() {
     final capture = (_tab == 0 && _remote.status == AtvStatus.connected) ||
-        (_tab == 1 && _lamp.reachability == LampReachability.online);
+        (_tab == 1 && _lamp.reachability == LampReachability.online) ||
+        (_tab == 2 && _bedroom.reachable);
     _remote.service.setVolumeKeyCapture(capture);
   }
 
@@ -100,8 +112,8 @@ class _HomeShellState extends State<HomeShell> {
         index: _tab,
         children: const [
           TvTab(),
-          LampScreen(),
-          YeelightScreen(),
+          LivingRoomScreen(),
+          BedroomLightScreen(),
         ],
       ),
       bottomNavigationBar: NavigationBar(
@@ -124,12 +136,12 @@ class _HomeShellState extends State<HomeShell> {
           NavigationDestination(
             icon: Icon(Icons.lightbulb_outline, color: AppColors.textDim),
             selectedIcon: Icon(Icons.lightbulb, color: Colors.white),
-            label: 'Lamp',
+            label: 'Living',
           ),
           NavigationDestination(
-            icon: Icon(Icons.palette_outlined, color: AppColors.textDim),
-            selectedIcon: Icon(Icons.palette, color: Colors.white),
-            label: 'Yeelight',
+            icon: Icon(Icons.bed_outlined, color: AppColors.textDim),
+            selectedIcon: Icon(Icons.bed, color: Colors.white),
+            label: 'Bedroom',
           ),
         ],
       ),

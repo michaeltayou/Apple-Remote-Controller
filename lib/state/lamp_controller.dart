@@ -119,8 +119,8 @@ class LampController extends ChangeNotifier {
 
   DateTime _lastVolKey = DateTime.fromMillisecondsSinceEpoch(0);
 
-  /// Hardware volume key pressed while the Lamp tab is active (routed by the
-  /// tab shell): adjusts brightness. Throttled to respect the device's
+  /// Hardware volume key pressed while the living-room tab is active:
+  /// adjusts brightness. Throttled to respect the device's
   /// >= 300 ms press spacing (the service queue enforces the hard limit).
   void handleVolumeKey(String direction) {
     if (reachability != LampReachability.online) return;

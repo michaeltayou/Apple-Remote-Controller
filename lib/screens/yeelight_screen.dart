@@ -9,7 +9,9 @@ import '../widgets/remote_circle_button.dart';
 /// brightness (0-255), color temperature (1700-6500K), color presets and
 /// the bulb's effect list.
 class YeelightScreen extends StatelessWidget {
-  const YeelightScreen({super.key});
+  final bool embedded;
+
+  const YeelightScreen({super.key, this.embedded = false});
 
   static const _presets = <(String, List<int>)>[
     ('Red', [255, 40, 40]),
@@ -28,18 +30,20 @@ class YeelightScreen extends StatelessWidget {
     final on = ye.isOn;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Yeelight'),
-        actions: [
-          IconButton(
-            tooltip: 'Refresh',
-            icon: const Icon(Icons.refresh),
-            splashColor: Colors.white24,
-            highlightColor: Colors.white10,
-            onPressed: ye.refresh,
-          ),
-        ],
-      ),
+      appBar: embedded
+          ? null
+          : AppBar(
+              title: const Text('Yeelight'),
+              actions: [
+                IconButton(
+                  tooltip: 'Refresh',
+                  icon: const Icon(Icons.refresh),
+                  splashColor: Colors.white24,
+                  highlightColor: Colors.white10,
+                  onPressed: ye.refresh,
+                ),
+              ],
+            ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
@@ -99,8 +103,10 @@ class _StatusCard extends StatelessWidget {
     final (color, text) = !ye.reachable && ye.state == null
         ? (AppColors.offline, 'Unreachable — is Home Assistant configured?')
         : ye.isOn
-            ? (AppColors.online,
-                'On · ${ye.brightness}/255 · ${ye.kelvin}K${ye.effect != null && ye.effect != 'null' ? ' · ${ye.effect}' : ''}')
+            ? (
+                AppColors.online,
+                'On · ${ye.brightness}/255 · ${ye.kelvin}K${ye.effect != null && ye.effect != 'null' ? ' · ${ye.effect}' : ''}'
+              )
             : (AppColors.textDim, 'Off');
     return Container(
       padding: const EdgeInsets.all(12),
@@ -118,8 +124,7 @@ class _StatusCard extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(
             child: Text(text,
-                style:
-                    const TextStyle(color: AppColors.textDim, fontSize: 13)),
+                style: const TextStyle(color: AppColors.textDim, fontSize: 13)),
           ),
         ],
       ),
@@ -165,8 +170,8 @@ class _SliderCard extends StatelessWidget {
               Icon(icon, color: AppColors.textDim, size: 20),
               const SizedBox(width: 8),
               Text(title,
-                  style: const TextStyle(
-                      color: AppColors.textDim, fontSize: 13)),
+                  style:
+                      const TextStyle(color: AppColors.textDim, fontSize: 13)),
               const Spacer(),
               Text(valueLabel,
                   style: const TextStyle(
@@ -176,10 +181,8 @@ class _SliderCard extends StatelessWidget {
           SliderTheme(
             data: SliderTheme.of(context).copyWith(
               trackHeight: 3,
-              thumbShape:
-                  const RoundSliderThumbShape(enabledThumbRadius: 9),
-              overlayShape:
-                  const RoundSliderOverlayShape(overlayRadius: 18),
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 9),
+              overlayShape: const RoundSliderOverlayShape(overlayRadius: 18),
               activeTrackColor: AppColors.accent,
               inactiveTrackColor: AppColors.buttonPressed,
               thumbColor: AppColors.accent,
@@ -216,12 +219,10 @@ class _KelvinCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(Icons.thermostat,
-                  color: AppColors.textDim, size: 20),
+              const Icon(Icons.thermostat, color: AppColors.textDim, size: 20),
               const SizedBox(width: 8),
               const Text('Warmth',
-                  style:
-                      TextStyle(color: AppColors.textDim, fontSize: 13)),
+                  style: TextStyle(color: AppColors.textDim, fontSize: 13)),
               const Spacer(),
               Text('${ye.kelvin} K',
                   style: const TextStyle(
@@ -231,10 +232,8 @@ class _KelvinCard extends StatelessWidget {
           SliderTheme(
             data: SliderTheme.of(context).copyWith(
               trackHeight: 6,
-              thumbShape:
-                  const RoundSliderThumbShape(enabledThumbRadius: 9),
-              overlayShape:
-                  const RoundSliderOverlayShape(overlayRadius: 18),
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 9),
+              overlayShape: const RoundSliderOverlayShape(overlayRadius: 18),
               thumbColor: Colors.white,
               activeTrackColor: const Color(0xFFBFD7FF),
               inactiveTrackColor: const Color(0xFFFFB84D),
@@ -254,11 +253,9 @@ class _KelvinCard extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text('warm 1700K',
-                    style:
-                        TextStyle(color: AppColors.textDim, fontSize: 11)),
+                    style: TextStyle(color: AppColors.textDim, fontSize: 11)),
                 Text('cool 6500K',
-                    style:
-                        TextStyle(color: AppColors.textDim, fontSize: 11)),
+                    style: TextStyle(color: AppColors.textDim, fontSize: 11)),
               ],
             ),
           ),
@@ -292,8 +289,7 @@ class _ColorCard extends StatelessWidget {
               Icon(Icons.palette, color: AppColors.textDim, size: 20),
               SizedBox(width: 8),
               Text('Color',
-                  style:
-                      TextStyle(color: AppColors.textDim, fontSize: 13)),
+                  style: TextStyle(color: AppColors.textDim, fontSize: 13)),
             ],
           ),
           const SizedBox(height: 12),
@@ -371,9 +367,8 @@ class _EffectsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final current = (ye.effect == null || ye.effect == 'null')
-        ? null
-        : ye.effect;
+    final current =
+        (ye.effect == null || ye.effect == 'null') ? null : ye.effect;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       decoration: BoxDecoration(

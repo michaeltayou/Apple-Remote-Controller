@@ -14,32 +14,36 @@ class LampScreen extends StatelessWidget {
   /// Repeat cadence for step buttons — within the device's ~3-4 calls/sec.
   static const _stepRepeat = Duration(milliseconds: 350);
 
-  const LampScreen({super.key});
+  final bool embedded;
+
+  const LampScreen({super.key, this.embedded = false});
 
   @override
   Widget build(BuildContext context) {
     final lamp = context.watch<LampController>();
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Living Room Lamp'),
-        actions: [
-          IconButton(
-            tooltip: 'Refresh connection',
-            icon: const Icon(Icons.refresh),
-            splashColor: Colors.white24,
-            highlightColor: Colors.white10,
-            onPressed: lamp.ping,
-          ),
-          IconButton(
-            tooltip: 'Lamp box settings',
-            icon: const Icon(Icons.settings_outlined),
-            splashColor: Colors.white24,
-            highlightColor: Colors.white10,
-            onPressed: () => _showSettings(context, lamp),
-          ),
-        ],
-      ),
+      appBar: embedded
+          ? null
+          : AppBar(
+              title: const Text('Living Room Lamp'),
+              actions: [
+                IconButton(
+                  tooltip: 'Refresh connection',
+                  icon: const Icon(Icons.refresh),
+                  splashColor: Colors.white24,
+                  highlightColor: Colors.white10,
+                  onPressed: lamp.ping,
+                ),
+                IconButton(
+                  tooltip: 'Lamp box settings',
+                  icon: const Icon(Icons.settings_outlined),
+                  splashColor: Colors.white24,
+                  highlightColor: Colors.white10,
+                  onPressed: () => showSettings(context, lamp),
+                ),
+              ],
+            ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
@@ -98,7 +102,8 @@ class LampScreen extends StatelessWidget {
     );
   }
 
-  Future<void> _showSettings(BuildContext context, LampController lamp) async {
+  static Future<void> showSettings(
+      BuildContext context, LampController lamp) async {
     final controller = TextEditingController(text: lamp.host);
     final result = await showDialog<String>(
       context: context,

@@ -32,8 +32,7 @@ class RemoteController extends ChangeNotifier {
 
   StreamSubscription<Map<String, dynamic>>? _eventSub;
 
-  RemoteController({AtvService? service})
-      : service = service ?? AtvService() {
+  RemoteController({AtvService? service}) : service = service ?? AtvService() {
     _eventSub = this.service.events.listen(_handleEvent);
     this.service.onVolumeKey = handleVolumeKey;
     _init();
@@ -92,8 +91,7 @@ class RemoteController extends ChangeNotifier {
     }
     // Only one Apple TV on the network and it's already paired:
     // connect right away, no need to tap.
-    if (devices.length == 1 &&
-        await hasCredentials(devices.first.identifier)) {
+    if (devices.length == 1 && await hasCredentials(devices.first.identifier)) {
       await connectTo(devices.first.identifier);
     }
   }
@@ -199,7 +197,8 @@ class RemoteController extends ChangeNotifier {
       statusMessage = null;
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_kLastDeviceKey, identifier);
-      await prefs.setString(_kLastDeviceHostKey, connectedDevice?.address ?? '');
+      await prefs.setString(
+          _kLastDeviceHostKey, connectedDevice?.address ?? '');
       // Prefer the state reported by the bridge; keep our tracked value if
       // the bridge couldn't determine it.
       powerState = _normalizePowerState(res['powerState']) ?? powerState;
@@ -398,7 +397,8 @@ class RemoteController extends ChangeNotifier {
   Future<void> _syncMediaShade({bool force = false}) async {
     if (!mediaShadeEnabled) return;
     final now = DateTime.now();
-    if (force || now.difference(_lastWifiCheckAt) > const Duration(seconds: 15)) {
+    if (force ||
+        now.difference(_lastWifiCheckAt) > const Duration(seconds: 15)) {
       _lastWifiCheckAt = now;
       try {
         _homeWifiOk = await service.isOnHomeWifi(_mediaDeviceHost);
@@ -455,6 +455,7 @@ class RemoteController extends ChangeNotifier {
   static const _kHaEntityKey = 'ha_entity_id';
   static const _kHaLampEntityKey = 'ha_lamp_entity_id';
   static const _kHaYeelightKey = 'ha_yeelight_entity_id';
+  static const _kHaBedroomLightKey = 'ha_bedroom_light_entity_id';
 
   bool get haConfigured => ha.configured;
   bool get haActive => _haActive;
@@ -465,10 +466,11 @@ class RemoteController extends ChangeNotifier {
     ha.baseUrl = prefs.getString(_kHaUrlKey) ?? ha.baseUrl;
     ha.token = prefs.getString(_kHaTokenKey) ?? ha.token;
     ha.entityId = prefs.getString(_kHaEntityKey) ?? ha.entityId;
-    ha.lampEntityId =
-        prefs.getString(_kHaLampEntityKey) ?? ha.lampEntityId;
+    ha.lampEntityId = prefs.getString(_kHaLampEntityKey) ?? ha.lampEntityId;
     ha.yeelightEntityId =
         prefs.getString(_kHaYeelightKey) ?? ha.yeelightEntityId;
+    ha.bedroomLightEntityId =
+        prefs.getString(_kHaBedroomLightKey) ?? ha.bedroomLightEntityId;
     // First launch with a seeded config: persist it so later builds (with
     // empty defaults) keep working from private storage.
     if (ha.configured && prefs.getString(_kHaTokenKey) == null) {
@@ -477,6 +479,7 @@ class RemoteController extends ChangeNotifier {
       await prefs.setString(_kHaEntityKey, ha.entityId);
       await prefs.setString(_kHaLampEntityKey, ha.lampEntityId);
       await prefs.setString(_kHaYeelightKey, ha.yeelightEntityId);
+      await prefs.setString(_kHaBedroomLightKey, ha.bedroomLightEntityId);
     }
     if (ha.configured) _startHaPolling();
   }
@@ -487,6 +490,7 @@ class RemoteController extends ChangeNotifier {
     required String entityId,
     String? lampEntityId,
     String? yeelightEntityId,
+    String? bedroomLightEntityId,
   }) async {
     var url = baseUrl.trim();
     if (url.isNotEmpty && !url.startsWith('http')) url = 'http://$url';
@@ -496,12 +500,16 @@ class RemoteController extends ChangeNotifier {
     ha.entityId = entityId.trim();
     if (lampEntityId != null) ha.lampEntityId = lampEntityId.trim();
     if (yeelightEntityId != null) ha.yeelightEntityId = yeelightEntityId.trim();
+    if (bedroomLightEntityId != null) {
+      ha.bedroomLightEntityId = bedroomLightEntityId.trim();
+    }
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kHaUrlKey, ha.baseUrl);
     await prefs.setString(_kHaTokenKey, ha.token);
     await prefs.setString(_kHaEntityKey, ha.entityId);
     await prefs.setString(_kHaLampEntityKey, ha.lampEntityId);
     await prefs.setString(_kHaYeelightKey, ha.yeelightEntityId);
+    await prefs.setString(_kHaBedroomLightKey, ha.bedroomLightEntityId);
     _haTimer?.cancel();
     _haTimer = null;
     _haActive = false;
@@ -549,8 +557,9 @@ class RemoteController extends ChangeNotifier {
         },
         position: state.position?.round(),
         totalTime: state.duration?.round(),
-        pictureUrl:
-            state.picturePath != null ? ha.pictureUrl(state.picturePath!) : null,
+        pictureUrl: state.picturePath != null
+            ? ha.pictureUrl(state.picturePath!)
+            : null,
       );
     }
     notifyListeners();

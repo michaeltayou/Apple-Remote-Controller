@@ -63,6 +63,7 @@ class HaService {
   String entityId;
   String lampEntityId;
   String yeelightEntityId;
+  String bedroomLightEntityId;
 
   // URL + entities pre-filled for this household (not secrets); the token
   // is entered once in the app and stored on the phone only.
@@ -72,6 +73,7 @@ class HaService {
     this.entityId = 'media_player.sejour_sejour',
     this.lampEntityId = 'switch.salon_lampe_chambre_lampe',
     this.yeelightEntityId = 'light.yeelight_color_0x53646ee',
+    this.bedroomLightEntityId = 'light.lexman_bulb',
   });
 
   bool get configured =>
@@ -82,8 +84,8 @@ class HaService {
   String pictureUrl(String path) =>
       path.startsWith('http') ? path : '$baseUrl$path';
 
-  HttpClient _client() => HttpClient()
-    ..connectionTimeout = const Duration(seconds: 4);
+  HttpClient _client() =>
+      HttpClient()..connectionTimeout = const Duration(seconds: 4);
 
   /// GET /api/states/<entity> -> parsed TV state, or null on any failure.
   Future<HaTvState?> fetchState() async {
@@ -147,12 +149,15 @@ class HaService {
   }
 
   /// Yeelight color bulb state (real feedback: brightness/kelvin/rgb/effect).
-  Future<YeelightState?> fetchYeelight() async {
-    if (!configured || yeelightEntityId.isEmpty) return null;
+  Future<YeelightState?> fetchYeelight() => fetchLight(yeelightEntityId);
+
+  /// State for any Home Assistant light entity.
+  Future<YeelightState?> fetchLight(String lightEntityId) async {
+    if (!configured || lightEntityId.isEmpty) return null;
     final client = _client();
     try {
       final req = await client
-          .getUrl(Uri.parse('$baseUrl/api/states/$yeelightEntityId'))
+          .getUrl(Uri.parse('$baseUrl/api/states/$lightEntityId'))
           .timeout(const Duration(seconds: 5));
       req.headers.set('Authorization', 'Bearer $token');
       final res = await req.close().timeout(const Duration(seconds: 5));
@@ -189,10 +194,28 @@ class HaService {
     int? kelvin,
     List<int>? rgb,
     String? effect,
+  }) =>
+      lightCommand(
+        yeelightEntityId,
+        on: on,
+        brightness: brightness,
+        kelvin: kelvin,
+        rgb: rgb,
+        effect: effect,
+      );
+
+  /// Send a light command to a selected Home Assistant entity.
+  Future<bool> lightCommand(
+    String lightEntityId, {
+    bool? on,
+    int? brightness,
+    int? kelvin,
+    List<int>? rgb,
+    String? effect,
   }) async {
-    if (!configured || yeelightEntityId.isEmpty) return false;
+    if (!configured || lightEntityId.isEmpty) return false;
     final service = (on == false) ? 'turn_off' : 'turn_on';
-    final body = <String, dynamic>{'entity_id': yeelightEntityId};
+    final body = <String, dynamic>{'entity_id': lightEntityId};
     if (brightness != null) body['brightness'] = brightness;
     if (kelvin != null) body['color_temp_kelvin'] = kelvin;
     if (rgb != null) body['rgb_color'] = rgb;
