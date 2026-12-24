@@ -262,9 +262,12 @@ class LampWidgetProvider : AppWidgetProvider() {
                 if (isLampReachable(context)) setLampPower(context, false)
                 else updateAll(context)
             }
-            ACTION_NET_CHANGED,
-            Intent.ACTION_BOOT_COMPLETED,
-            -> {
+            // Do NOT re-register the network callback here: registration
+            // itself fires NET_CHANGED immediately, so re-registering on
+            // every event creates an infinite register→fire loop (logcat
+            // flood, constant widget re-renders, battery drain).
+            ACTION_NET_CHANGED -> updateAll(context)
+            Intent.ACTION_BOOT_COMPLETED -> {
                 registerNetworkMonitor(context)
                 updateAll(context)
             }

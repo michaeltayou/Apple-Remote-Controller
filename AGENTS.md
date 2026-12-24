@@ -128,6 +128,15 @@ check with `compile(src,'x','exec')` (ast.parse misses `global` errors).
   via Good Lock → LockStar → widget picker ("Bedside lamp"). Verified pattern:
   this lock screen hides ALL notification rows, so actionable notifications do
   NOT appear there; the widget does.
+- **Network-monitor pitfall** (lamp widget): `registerNetworkCallback`
+  fires its PendingIntent IMMEDIATELY on registration — so re-registering
+  inside the NET_CHANGED handler makes an infinite register→fire loop
+  (logcat flood, constant re-renders, battery drain). Register only on
+  enable/onUpdate/BOOT_COMPLETED; on NET_CHANGED just `updateAll()`.
+- Verifying widget taps via `adb shell am broadcast` is unreliable: a
+  force-stopped app silently drops manifest broadcasts (wake the app with
+  `monkey -p ... LAUNCHER` first), and the lock screen times out in ~5 s
+  (wake + tap within one command chain, then check state via HA API).
 - Buttons: compact 0–2 = Previous / Play-Pause / **Lamp** (One UI's lockscreen
   media widget renders only 3 buttons; the lamp toggle lives there so it is
   usable from the lock screen). Expanded 3–6 = Next / Volume − / Volume + /
