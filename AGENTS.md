@@ -16,10 +16,10 @@ drag-to-seek scrub bar, volume row, keyboard input, power sleep+wake via
 Wake-on-LAN, pairing persists, auto-connect, in-place reconnect overlay,
 hardware volume keys → TV volume); **Apps sheet** ("Detect my apps": ~110
 bundle-ID catalog, launch-probe = detection, saved grid + manual add);
-**Lamp tab** (ESPHome client: persistent session, power/brightness/warmth
-steps ≥300 ms apart, hw volume keys → brightness); **Yeelight tab** (HA-backed
-power/brightness/kelvin/RGB/effects); **Home Assistant** (optional shared REST
-source for TV/lamp/Yeelight state; token lives only on the phone — never commit);
+**Living tab** (room hub for the ESPHome living-room lamp and Yeelight);
+**Bedroom tab** (HA-backed Lexman light: power/brightness/kelvin/RGB, presets,
+and animated Nightclub effect); **Home Assistant** (shared REST source for TV
+and lights; token lives only on the phone — never commit);
 **Shade media card** (`TvMediaService`: foreground `MediaSessionCompat` card in
 Android's notification shade + lockscreen + Bluetooth buttons).
 
@@ -142,9 +142,10 @@ check with `compile(src,'x','exec')` (ast.parse misses `global` errors).
   clears it via `ACTION_START` while `media_shade_enabled` is true.
 
 ### UI architecture notes
-- Tabs (TV | Lamp) in `HomeShell` (IndexedStack). Volume-key routing lives in
-  HomeShell: TV tab→TV volume, Lamp tab→lamp brightness; capture enabled only
-  while the target is connected/online (`setVolumeKeyCapture` native call).
+- Tabs (TV | Living | Bedroom) in `HomeShell` (IndexedStack). Volume-key
+  routing lives in HomeShell: TV→TV volume, Living→ESPHome brightness,
+  Bedroom→Lexman brightness; capture is enabled only while the target is
+  connected/online (`setVolumeKeyCapture` native call).
 - Remote screen: navigation area (touchpad/D-Pad) is FIXED outside the scroll
   view — swiping it must never scroll the page.
 - `RemoteCircleButton` = the one pressable (splash + scale + optional
