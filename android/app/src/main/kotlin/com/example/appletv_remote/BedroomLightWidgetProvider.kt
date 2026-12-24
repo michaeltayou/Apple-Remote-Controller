@@ -6,9 +6,6 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import android.widget.RemoteViews
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -22,12 +19,9 @@ class BedroomLightWidgetProvider : AppWidgetProvider() {
         private const val ACTION_OFF = "com.example.appletv_remote.widget.BEDROOM_OFF"
         private const val ACTION_NIGHT = "com.example.appletv_remote.widget.BEDROOM_NIGHT"
         private const val ACTION_DAY = "com.example.appletv_remote.widget.BEDROOM_DAY"
-        private const val ACTION_NET_CHANGED =
-            "com.example.appletv_remote.widget.BEDROOM_NET_CHANGED"
-
         private const val PREFS_NAME = "tv_media_state"
         private const val KEY_MODE = "bedroom_light_mode"
-        private const val REQ_NET = 92
+        private const val KEY_UNAVAILABLE = "bedroom_light_unavailable"
         private val executor = Executors.newSingleThreadExecutor()
 
         private data class HaConfig(val base: String, val token: String, val entity: String)
@@ -45,41 +39,6 @@ class BedroomLightWidgetProvider : AppWidgetProvider() {
             return HaConfig(base, token, entity)
         }
 
-        private fun isReachable(context: Context): Boolean {
-            val config = haConfig(context) ?: return false
-            val host = runCatching { URL(config.base).host }.getOrNull() ?: return false
-            return TvMediaService.isOnHomeWifi(context, host)
-        }
-
-        private fun networkPendingIntent(context: Context): PendingIntent {
-            val intent = Intent(ACTION_NET_CHANGED)
-                .setComponent(ComponentName(context, BedroomLightWidgetProvider::class.java))
-                .setPackage(context.packageName)
-            return PendingIntent.getBroadcast(
-                context,
-                REQ_NET,
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-        }
-
-        private fun registerNetworkMonitor(context: Context) {
-            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE)
-                as? ConnectivityManager ?: return
-            val request = NetworkRequest.Builder()
-                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-                .build()
-            val pendingIntent = networkPendingIntent(context)
-            runCatching { cm.unregisterNetworkCallback(pendingIntent) }
-            runCatching { cm.registerNetworkCallback(request, pendingIntent) }
-        }
-
-        private fun unregisterNetworkMonitor(context: Context) {
-            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE)
-                as? ConnectivityManager ?: return
-            runCatching { cm.unregisterNetworkCallback(networkPendingIntent(context)) }
-        }
-
         fun updateAll(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(
@@ -88,13 +47,19 @@ class BedroomLightWidgetProvider : AppWidgetProvider() {
             ids.forEach { id -> updateWidget(context, manager, id) }
         }
 
-        private fun refreshFromHa(context: Context) {
+        private fun refreshFromHa(context: Context, pending: PendingResult) {
             executor.execute {
-                fetchMode(context)?.let { mode ->
-                    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                        .edit().putString(KEY_MODE, mode).apply()
+                try {
+                    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    val mode = fetchMode(context)
+                    prefs.edit()
+                        .putBoolean(KEY_UNAVAILABLE, mode == null)
+                        .apply()
+                    mode?.let { prefs.edit().putString(KEY_MODE, it).apply() }
+                    updateAll(context)
+                } finally {
+                    pending.finish()
                 }
-                updateAll(context)
             }
         }
 
@@ -105,10 +70,13 @@ class BedroomLightWidgetProvider : AppWidgetProvider() {
         ) {
             val mode = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .getString(KEY_MODE, "off") ?: "off"
-            val reachable = isReachable(context)
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val available = haConfig(context) != null &&
+                !prefs.getBoolean(KEY_UNAVAILABLE, false)
             val views = RemoteViews(context.packageName, R.layout.widget_bedroom_light).apply {
                 val title = when {
-                    !reachable -> "Bedroom • Unavailable"
+                    haConfig(context) == null -> "Bedroom • Set up Home Assistant"
+                    !available -> "Bedroom • HA unavailable"
                     mode == "night" -> "Bedroom • Night"
                     mode == "day" -> "Bedroom • Day"
                     mode == "on" -> "Bedroom • On"
@@ -122,7 +90,12 @@ class BedroomLightWidgetProvider : AppWidgetProvider() {
                     R.id.bedroom_widget_night,
                     R.id.bedroom_widget_day,
                 )
-                ids.forEach { setTextColor(it, if (reachable) 0xFFFFFFFF.toInt() else 0x80FFFFFF.toInt()) }
+                ids.forEach {
+                    setTextColor(
+                        it,
+                        if (available) 0xFFFFFFFF.toInt() else 0xBFFFFFFF.toInt(),
+                    )
+                }
                 setInt(
                     R.id.bedroom_widget_on,
                     "setBackgroundResource",
@@ -164,36 +137,45 @@ class BedroomLightWidgetProvider : AppWidgetProvider() {
         }
 
         private fun applyMode(context: Context, mode: String) {
-            if (!isReachable(context)) {
+            if (haConfig(context) == null) {
+                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit().putBoolean(KEY_UNAVAILABLE, true).apply()
                 updateAll(context)
                 return
             }
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .edit().putString(KEY_MODE, mode).apply()
+                .edit()
+                .putString(KEY_MODE, mode)
+                .putBoolean(KEY_UNAVAILABLE, false)
+                .apply()
             updateAll(context)
 
-            executor.execute {
-                val success = when (mode) {
-                    "off" -> callService(context, "turn_off", emptyMap())
-                    "on" -> callService(context, "turn_on", emptyMap())
-                    "night" -> callService(
-                        context,
-                        "turn_on",
-                        mapOf("effect" to "Night"),
-                    )
-                    "day" -> callService(
-                        context,
-                        "turn_on",
-                        mapOf("effect" to "Daylight"),
-                    )
-                    else -> false
-                }
-                if (!success) {
-                    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                        .edit().putString(KEY_MODE, "off").apply()
-                }
-                updateAll(context)
+            val success = when (mode) {
+                "off" -> callService(context, "turn_off", emptyMap())
+                "on" -> callService(context, "turn_on", emptyMap())
+                "night" -> callService(
+                    context,
+                    "turn_on",
+                    mapOf("effect" to "Night"),
+                )
+                "day" -> callService(
+                    context,
+                    "turn_on",
+                    mapOf("effect" to "Daylight"),
+                )
+                else -> false
             }
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            if (success) {
+                val actualMode = fetchMode(context)
+                prefs.edit().putBoolean(KEY_UNAVAILABLE, actualMode == null).apply()
+                actualMode?.let { prefs.edit().putString(KEY_MODE, it).apply() }
+            } else {
+                // Keep the last requested mode visible and surface the API failure.
+                // The old implementation falsely changed the widget to Off here.
+                prefs.edit().putBoolean(KEY_UNAVAILABLE, true).apply()
+            }
+            updateAll(context)
         }
 
         private fun callService(
@@ -216,9 +198,16 @@ class BedroomLightWidgetProvider : AppWidgetProvider() {
                         readTimeout = 5000
                     }
                 connection.outputStream.bufferedWriter().use { it.write(body.toString()) }
-                val success = connection.responseCode in 200..299
-                connection.disconnect()
-                success
+                val status = connection.responseCode
+                if (status in 200..299) {
+                    connection.inputStream?.close()
+                    connection.disconnect()
+                    true
+                } else {
+                    connection.errorStream?.close()
+                    connection.disconnect()
+                    false
+                }
             } catch (_: Exception) {
                 false
             }
@@ -259,33 +248,35 @@ class BedroomLightWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray,
     ) {
-        registerNetworkMonitor(context)
         appWidgetIds.forEach { updateWidget(context, appWidgetManager, it) }
-        refreshFromHa(context)
+        refreshFromHa(context, goAsync())
     }
 
     override fun onEnabled(context: Context) {
-        registerNetworkMonitor(context)
         updateAll(context)
-        refreshFromHa(context)
-    }
-
-    override fun onDisabled(context: Context) {
-        unregisterNetworkMonitor(context)
+        refreshFromHa(context, goAsync())
     }
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        when (intent.action) {
-            ACTION_ON -> applyMode(context, "on")
-            ACTION_OFF -> applyMode(context, "off")
-            ACTION_NIGHT -> applyMode(context, "night")
-            ACTION_DAY -> applyMode(context, "day")
-            ACTION_NET_CHANGED,
-            Intent.ACTION_BOOT_COMPLETED -> {
-                registerNetworkMonitor(context)
-                refreshFromHa(context)
+        val mode = when (intent.action) {
+            ACTION_ON -> "on"
+            ACTION_OFF -> "off"
+            ACTION_NIGHT -> "night"
+            ACTION_DAY -> "day"
+            else -> null
+        }
+        if (mode != null) {
+            val pending = goAsync()
+            executor.execute {
+                try {
+                    applyMode(context, mode)
+                } finally {
+                    pending.finish()
+                }
             }
+        } else if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
+            refreshFromHa(context, goAsync())
         }
     }
 }
