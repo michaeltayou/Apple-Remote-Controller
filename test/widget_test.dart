@@ -4,6 +4,7 @@ import 'package:appletv_remote/models/apple_tv_device.dart';
 import 'package:appletv_remote/services/atv_service.dart';
 import 'package:appletv_remote/services/ha_service.dart';
 import 'package:appletv_remote/services/lamp_service.dart';
+import 'package:appletv_remote/state/bedroom_light_controller.dart';
 import 'package:appletv_remote/state/lamp_controller.dart';
 import 'package:appletv_remote/state/remote_controller.dart';
 import 'package:appletv_remote/state/yeelight_controller.dart';
@@ -99,11 +100,29 @@ Future<void> pumpApp(WidgetTester tester, RemoteController controller) async {
         ChangeNotifierProvider<YeelightController>(
           create: (_) => YeelightController(ha: HaService()),
         ),
+        ChangeNotifierProvider<BedroomLightController>(
+          create: (_) => BedroomLightController(ha: HaService()),
+        ),
       ],
       child: const AtvRemoteApp(),
     ),
   );
   await tester.pump();
+}
+
+/// Scroll the onstage [Scrollable] until [finder] builds, WITHOUT gesture
+/// drags — a drag from the viewport center would land on a slider/button
+/// and fire its callback (leaking a pending timer into the test zone).
+Future<void> scrollTo(WidgetTester tester, Finder finder) async {
+  for (var i = 0; i < 30 && finder.evaluate().isEmpty; i++) {
+    final state = tester.state<ScrollableState>(
+        find.byType(Scrollable).last);
+    final position = state.position;
+    position
+        .jumpTo((position.pixels + 150).clamp(0.0, position.maxScrollExtent));
+    await tester.pump();
+  }
+  expect(finder, findsOneWidget);
 }
 
 void main() {
@@ -119,35 +138,36 @@ void main() {
     controller.dispose();
   });
 
-  testWidgets('lamp tab shows lamp controls', (tester) async {
+  testWidgets('living tab shows lamp controls', (tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     final controller = RemoteController(service: FakeAtvService());
     await pumpApp(tester, controller);
 
-    await tester.tap(find.text('Lamp'));
+    await tester.tap(find.text('Living'));
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.text('Living Room Lamp'), findsOneWidget);
+    expect(find.text('Living Room'), findsOneWidget);
     expect(find.byIcon(Icons.lightbulb), findsWidgets);
     expect(find.text('Brightness'), findsOneWidget);
-    expect(find.text('Warmth'), findsOneWidget);
+    await scrollTo(tester, find.text('Warmth'));
     controller.dispose();
   });
 
-  testWidgets('yeelight tab shows color controls', (tester) async {
+  testWidgets('living tab shows yeelight color controls', (tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     final controller = RemoteController(service: FakeAtvService());
     await pumpApp(tester, controller);
 
-    await tester.tap(find.text('Yeelight').last);
+    await tester.tap(find.text('Living'));
+    await tester.pump(const Duration(milliseconds: 300));
+    // Switch the room hub from the main lamp to the Yeelight.
+    await tester.tap(find.text('Yeelight'));
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.text('Brightness'), findsOneWidget);
-    expect(find.text('Warmth'), findsOneWidget);
-    expect(find.text('Color'), findsOneWidget);
-    await tester.scrollUntilVisible(
-        find.text('Effect'), 120, scrollable: find.byType(Scrollable).last);
-    expect(find.text('Effect'), findsOneWidget);
+    await scrollTo(tester, find.text('Warmth'));
+    await scrollTo(tester, find.text('Color'));
+    await scrollTo(tester, find.text('Effect'));
     controller.dispose();
   });
 

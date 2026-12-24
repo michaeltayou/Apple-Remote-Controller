@@ -67,3 +67,10 @@ __pycache__/
 /screen*.png
 /capture_crash.ps1
 /crash_log*.txt
+
+# Local-only research artifacts (BLE lab, LLM session exports, ad-hoc images)
+/ble_lab/
+/codex-session-*.md
+/kimi-export-*.md
+/*.jpeg
+/*.jpg

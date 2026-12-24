@@ -157,7 +157,7 @@ check with `compile(src,'x','exec')` (ast.parse misses `global` errors).
 ## Commands
 
 ```powershell
-flutter analyze; flutter test           # Dart checks (3 widget tests)
+flutter analyze; flutter test           # Dart checks (4 widget tests)
 # build+install: see THE build rule above
 adb -s RZCTB1Q683H logcat -s python.stderr:* AndroidRuntime:E   # live logs
 adb -s RZCTB1Q683H shell screencap -p /sdcard/s.png; adb -s RZCTB1Q683H pull /sdcard/s.png .
