@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="lamp_widget_description">Bedside lamp ON/OFF buttons</string>
+    <string name="bedroom_widget_description">Bedroom light ON, OFF, Night, and Day controls</string>
 </resources>

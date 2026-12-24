@@ -55,10 +55,23 @@
             android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/lamp_widget_info"/>
+        </receiver>
+        <!-- Bedroom Lexman light ON/OFF/Night/Day widget for LockStar. -->
+        <receiver
+            android:name=".BedroomLightWidgetProvider"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/bedroom_light_widget_info"/>
         </receiver>
 
         <!-- Don't delete the meta-data below.
