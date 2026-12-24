@@ -268,6 +268,9 @@ class TvMediaService : android.app.Service() {
                 intent.getStringExtra(EXTRA_HA_URL)?.let { haUrl = it.trimEnd('/') }
                 intent.getStringExtra(EXTRA_HA_TOKEN)?.let { haToken = it }
                 intent.getStringExtra(EXTRA_LAMP_ENTITY)?.takeIf { it.isNotEmpty() }?.let { lampEntity = it }
+                // Config may have changed — keep the widget in sync (reachability,
+                // labels) even before the next HA poll.
+                LampWidgetProvider.updateAll(this)
                 if (durationMs > 0) {
                     val incoming = intent.getLongExtra(EXTRA_POSITION_MS, positionMs)
                     val live = currentPositionMs()

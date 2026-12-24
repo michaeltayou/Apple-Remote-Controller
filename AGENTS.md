@@ -166,6 +166,32 @@ adb -s RZCTB1Q683H shell input tap <x> <y>    # drive the UI remotely
 #   scripts in %TEMP%: test_launch_only.py / test_atv_apps.py (raw _send_command logging)
 ```
 
+## BLE lab (`ble_lab/`) — Lexman ZBEK-2 bulb (side quest, 2026-12-23)
+
+Reverse-engineered the "RGB smart bulb" (Adeo Lexman ZBEK-2, FW 2.11.00,
+`E0:72:91:64:59:41`) for later Home Assistant replication. Full protocol in
+[`ble_lab/PROTOCOL.md`](ble_lab/PROTOCOL.md), ready client in
+[`ble_lab/bulb.py`](ble_lab/bulb.py) (bleak, asyncio), capture tooling
+`capture.py` (cmd.txt-driven) / `scan.py`. Verified live: power `0x1001`,
+brightness `0x1101`, kelvin `0x1201` (value=1e6/mireds), **color `0x1307`**
+(`0x1317` from the ENKI apk is ignored by this FW!), register `0x2001`,
+queries `0x1002/0x1102/0x1202/0x131D`; notifies on `a102` =
+`00 00 cmd len payload` (`0x1003`/`0x1103`/`0x1203`/`0x1303`/`0x1306`/`0x1309`/
+`0x130E` mode). Bulb takes ONE connection; fades are slow (kelvin ~60s,
+quantized plateaus); writes ack ONLY on change; bare commands have NO length
+byte; firmware command buffer ≈6-7/connection then silently drops writes
+(bulb.py self-limits to 4 + reconnects — NEVER burst at connect); after
+disconnect the bulb keeps a ghost link for minutes — quick reconnects are
+"secondary" (queries OK, writes ignored, no notifies) and ENKI
+auto-reconnect causes exactly that (phone must be away / power-cycle bulb). HA integration:
+[`ble_lab/ha_integration/`](ha_integration/README.md) (drop-in
+custom_components `lexman_bulb` light platform, bleak-based, budget +
+pacing rules baked in). Method: jadx on ENKI (`com.leroymerlin.enki`) apk →
+class family {ja5, il2, el2, ml2, zqb, bvb, e75} → replay via bleak.
+Phone HCI snoop (`bluetooth_btsnoop_default_mode=full`) writes to
+`/data/misc` (root-only) and Samsung bugreports DON'T include it — apk
+decompilation beat snooping.
+
 ## Rules for changes
 - Verify before done: analyze clean + tests + nuclear build + APK string check
   + install + on-device confirmation (screenshot/logcat).

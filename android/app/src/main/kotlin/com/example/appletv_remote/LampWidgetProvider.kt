@@ -6,6 +6,9 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.widget.RemoteViews
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -29,9 +32,63 @@ class LampWidgetProvider : AppWidgetProvider() {
     companion object {
         const val ACTION_LAMP_ON = "com.example.appletv_remote.widget.LAMP_ON"
         const val ACTION_LAMP_OFF = "com.example.appletv_remote.widget.LAMP_OFF"
+        const val ACTION_NET_CHANGED = "com.example.appletv_remote.widget.NET_CHANGED"
         const val PREFS_NAME = "tv_media_state"
         const val KEY_LAMP_ON = "lamp_on"
+        private const val REQ_NET = 91
         private val executor = Executors.newSingleThreadExecutor()
+
+        /**
+         * The lamp is usable only when HA is configured AND the phone's Wi-Fi
+         * is on the same /24 subnet as the HA host (i.e. the home network).
+         */
+        fun isLampReachable(context: Context): Boolean {
+            val (base, _, _) = haConfig(context) ?: return false
+            val host = runCatching { URL(base).host }.getOrNull() ?: return false
+            return TvMediaService.isOnHomeWifi(context, host)
+        }
+
+        /**
+         * Persistent system-level network monitor: fires ACTION_NET_CHANGED
+         * whenever Wi-Fi availability changes, so the widget flips between
+         * active and "Unavailable" promptly. Re-registered on widget enable
+         * and BOOT_COMPLETED (registrations do not survive reboot).
+         */
+        fun registerNetworkMonitor(context: Context) {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE)
+                as? ConnectivityManager ?: return
+            val request = NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .build()
+            val pi = monitorPendingIntent(context)
+            try {
+                cm.unregisterNetworkCallback(pi)
+            } catch (_: Exception) {
+            }
+            try {
+                cm.registerNetworkCallback(request, pi)
+            } catch (_: Exception) {
+            }
+        }
+
+        fun unregisterNetworkMonitor(context: Context) {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE)
+                as? ConnectivityManager ?: return
+            try {
+                cm.unregisterNetworkCallback(monitorPendingIntent(context))
+            } catch (_: Exception) {
+            }
+        }
+
+        private fun monitorPendingIntent(context: Context): PendingIntent {
+            val i = Intent(ACTION_NET_CHANGED)
+                .setComponent(ComponentName(context, LampWidgetProvider::class.java))
+                .setPackage(context.packageName)
+            return PendingIntent.getBroadcast(
+                context, REQ_NET, i,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
 
         /** Push the current (persisted) lamp state into every widget instance. */
         fun updateAll(context: Context) {
@@ -45,16 +102,28 @@ class LampWidgetProvider : AppWidgetProvider() {
         private fun updateWidget(context: Context, awm: AppWidgetManager, id: Int) {
             val on = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .getBoolean(KEY_LAMP_ON, false)
+            val reachable = isLampReachable(context)
             val views = RemoteViews(context.packageName, R.layout.widget_lamp).apply {
-                setTextViewText(
-                    R.id.widget_title,
-                    if (on) "Lamp • On" else "Lamp • Off",
-                )
-                setInt(
-                    R.id.widget_btn_on,
-                    "setBackgroundResource",
-                    if (on) R.drawable.lamp_btn_on_bg else R.drawable.volume_btn_bg,
-                )
+                if (!reachable) {
+                    // Away from the home Wi-Fi: show the widget as unavailable.
+                    // The slot stays (the host controls placement — Android has
+                    // no remove-widget API) but the buttons are inert.
+                    setTextViewText(R.id.widget_title, "Lamp • Unavailable")
+                    setTextColor(R.id.widget_btn_on, 0x80FFFFFF.toInt())
+                    setTextColor(R.id.widget_btn_off, 0x80FFFFFF.toInt())
+                } else {
+                    setTextViewText(
+                        R.id.widget_title,
+                        if (on) "Lamp • On" else "Lamp • Off",
+                    )
+                    setTextColor(R.id.widget_btn_on, 0xFFFFFFFF.toInt())
+                    setTextColor(R.id.widget_btn_off, 0xFFFFFFFF.toInt())
+                    setInt(
+                        R.id.widget_btn_on,
+                        "setBackgroundResource",
+                        if (on) R.drawable.lamp_btn_on_bg else R.drawable.volume_btn_bg,
+                    )
+                }
                 setInt(
                     R.id.widget_btn_off,
                     "setBackgroundResource",
@@ -169,14 +238,36 @@ class LampWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray,
     ) {
+        registerNetworkMonitor(context)
         for (id in appWidgetIds) updateWidget(context, appWidgetManager, id)
+    }
+
+    override fun onEnabled(context: Context) {
+        registerNetworkMonitor(context)
+        updateAll(context)
+    }
+
+    override fun onDisabled(context: Context) {
+        unregisterNetworkMonitor(context)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         when (intent.action) {
-            ACTION_LAMP_ON -> setLampPower(context, true)
-            ACTION_LAMP_OFF -> setLampPower(context, false)
+            ACTION_LAMP_ON -> {
+                if (isLampReachable(context)) setLampPower(context, true)
+                else updateAll(context)
+            }
+            ACTION_LAMP_OFF -> {
+                if (isLampReachable(context)) setLampPower(context, false)
+                else updateAll(context)
+            }
+            ACTION_NET_CHANGED,
+            Intent.ACTION_BOOT_COMPLETED,
+            -> {
+                registerNetworkMonitor(context)
+                updateAll(context)
+            }
         }
     }
 }
