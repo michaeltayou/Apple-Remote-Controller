@@ -24,7 +24,8 @@ BLE via a custom Pi integration, now retired; the HA entity id stayed
 has no scene effects beyond `colorloop` — the app's moods (Night/Sleep/Relax/
 Reading/Love/Daylight/Nightclub) are plain kelvin/brightness/RGB/effect
 presets via `BedroomLightController.applyPreset`, and the LockStar widget's
-Night/Day buttons send kelvin+brightness instead of the old BLE scene names);
+Night/Day buttons send `color_temp_kelvin`+`brightness_pct` — NOT the old
+`kelvin` field, which HA removed (service call silently fails));
 **Home Assistant** (shared REST source for TV
 and lights; token lives only on the phone — never commit);
 **Shade media card** (`TvMediaService`: foreground `MediaSessionCompat` card in

@@ -162,12 +162,12 @@ class BedroomLightWidgetProvider : AppWidgetProvider() {
                 "night" -> callService(
                     context,
                     "turn_on",
-                    mapOf("kelvin" to 2700, "brightness_pct" to 8),
+                    mapOf("color_temp_kelvin" to 2700, "brightness_pct" to 8),
                 )
                 "day" -> callService(
                     context,
                     "turn_on",
-                    mapOf("kelvin" to 6500, "brightness_pct" to 100),
+                    mapOf("color_temp_kelvin" to 6500, "brightness_pct" to 100),
                 )
                 else -> false
             }
