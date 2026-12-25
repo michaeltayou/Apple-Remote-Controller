@@ -97,6 +97,16 @@ class BedroomLightController extends ChangeNotifier {
 
   Future<void> togglePower() => _send(on: !isOn);
 
+  /// Apply a mood preset — plain Zigbee commands (brightness + kelvin +
+  /// RGB and/or the bulb's colorloop effect), no per-device scenes.
+  Future<void> applyPreset({
+    int? brightness,
+    int? kelvin,
+    List<int>? rgb,
+    String? effect,
+  }) =>
+      _send(brightness: brightness, kelvin: kelvin, rgb: rgb, effect: effect);
+
   void onBrightnessChanged(double value) {
     dragBrightness = value;
     notifyListeners();

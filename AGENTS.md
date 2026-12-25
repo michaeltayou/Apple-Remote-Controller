@@ -17,8 +17,15 @@ Wake-on-LAN, pairing persists, auto-connect, in-place reconnect overlay,
 hardware volume keys → TV volume); **Apps sheet** ("Detect my apps": ~110
 bundle-ID catalog, launch-probe = detection, saved grid + manual add);
 **Living tab** (room hub for the ESPHome living-room lamp and Yeelight);
-**Bedroom tab** (HA-backed Lexman light: power/brightness/kelvin/RGB, presets,
-and animated Nightclub effect); **Home Assistant** (shared REST source for TV
+**Bedroom tab** (HA-backed Lexman light over **Zigbee** since 2025-12-25 — was
+BLE via a custom Pi integration, now retired; the HA entity id stayed
+`light.lexman_bulb` via an entity-registry rename of the ZHA entity
+`light.adeo_zbek_2`, so phones needed no reconfiguration. The Zigbee bulb
+has no scene effects beyond `colorloop` — the app's moods (Night/Sleep/Relax/
+Reading/Love/Daylight/Nightclub) are plain kelvin/brightness/RGB/effect
+presets via `BedroomLightController.applyPreset`, and the LockStar widget's
+Night/Day buttons send kelvin+brightness instead of the old BLE scene names);
+**Home Assistant** (shared REST source for TV
 and lights; token lives only on the phone — never commit);
 **Shade media card** (`TvMediaService`: foreground `MediaSessionCompat` card in
 Android's notification shade + lockscreen + Bluetooth buttons).
@@ -176,6 +183,9 @@ adb -s RZCTB1Q683H shell input tap <x> <y>    # drive the UI remotely
 ```
 
 ## BLE lab (`ble_lab/`) — Lexman ZBEK-2 bulb (side quest, 2026-12-23)
+
+> **Status: retired 2025-12-25** — the bulb moved to Zigbee (ZHA on the Pi;
+> the SONOFF ZBDongle-E dongle lives on the HA host). Kept for reference.
 
 Reverse-engineered the "RGB smart bulb" (Adeo Lexman ZBEK-2, FW 2.11.00,
 `E0:72:91:64:59:41`) for later Home Assistant replication. Full protocol in

@@ -68,8 +68,11 @@ __pycache__/
 /capture_crash.ps1
 /crash_log*.txt
 
-# Local-only research artifacts (BLE lab, LLM session exports, ad-hoc images)
+# Local-only research artifacts (BLE/Zigbee labs, LLM session exports, ad-hoc images)
 /ble_lab/
+/zigbee_lab/
+/.venv/
+/catalog_dump.html
 /codex-session-*.md
 /kimi-export-*.md
 /*.jpeg

@@ -339,29 +339,32 @@ class _ModesPanel extends StatelessWidget {
 
   const _ModesPanel({required this.light, required this.enabled});
 
-  static const _icons = <String, IconData>{
-    'Night': Icons.nightlight_round,
-    'Sleep': Icons.bedtime_rounded,
-    'Nightclub': Icons.graphic_eq_rounded,
-    'Love': Icons.favorite_rounded,
-    'Relax': Icons.spa_rounded,
-    'Reading': Icons.menu_book_rounded,
-    'Daylight': Icons.wb_sunny_rounded,
-  };
+  /// Mood presets expressed with standard light commands — the Zigbee bulb
+  /// has no scene effects beyond colorloop, so the old BLE scenes (Night,
+  /// Sleep, Love, …) are recreated as kelvin/brightness/RGB combos.
+  static const _presets = <(String, IconData)>[
+    ('Night', Icons.nightlight_round),
+    ('Sleep', Icons.bedtime_rounded),
+    ('Relax', Icons.spa_rounded),
+    ('Reading', Icons.menu_book_rounded),
+    ('Love', Icons.favorite_rounded),
+    ('Daylight', Icons.wb_sunny_rounded),
+    ('Nightclub', Icons.graphic_eq_rounded),
+  ];
+
+  Future<void> _apply(String preset) => switch (preset) {
+        'Night' => light.applyPreset(brightness: 20, kelvin: 2700),
+        'Sleep' => light.applyPreset(brightness: 5, kelvin: 2700),
+        'Relax' => light.applyPreset(brightness: 90, kelvin: 3000),
+        'Reading' => light.applyPreset(brightness: 200, kelvin: 4000),
+        'Love' => light.applyPreset(brightness: 150, rgb: const [255, 45, 85]),
+        'Daylight' => light.applyPreset(brightness: 255, kelvin: 6500),
+        'Nightclub' => light.applyPreset(brightness: 255, effect: 'colorloop'),
+        _ => Future.value(),
+      };
 
   @override
   Widget build(BuildContext context) {
-    final modes = light.effects.isEmpty
-        ? const [
-            'Night',
-            'Sleep',
-            'Nightclub',
-            'Love',
-            'Relax',
-            'Reading',
-            'Daylight'
-          ]
-        : light.effects;
     return Container(
       padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
@@ -385,13 +388,15 @@ class _ModesPanel extends StatelessWidget {
             spacing: 8,
             runSpacing: 8,
             children: [
-              for (final mode in modes)
+              for (final (label, icon) in _presets)
                 _ModeChip(
-                  label: mode,
-                  icon: _icons[mode] ?? Icons.light_mode_rounded,
-                  selected: light.effect == mode,
-                  enabled: enabled,
-                  onTap: () => light.setEffect(mode),
+                  label: label,
+                  icon: icon,
+                  selected: label == 'Nightclub' && light.effect == 'colorloop',
+                  // Moods work from OFF too: _send(brightness/kelvin/rgb)
+                  // turns the light on into the requested mood.
+                  enabled: light.reachable,
+                  onTap: () => _apply(label),
                 ),
             ],
           ),

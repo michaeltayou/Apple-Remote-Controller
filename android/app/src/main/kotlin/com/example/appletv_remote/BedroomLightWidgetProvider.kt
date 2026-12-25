@@ -34,6 +34,9 @@ class BedroomLightWidgetProvider : AppWidgetProvider() {
                 ?.trimEnd('/')?.takeIf { it.isNotEmpty() } ?: return null
             val token = prefs.getString("flutter.ha_token", null)
                 ?.takeIf { it.isNotEmpty() } ?: return null
+            // light.lexman_bulb is now the ZIGBEE-backed entity (renamed in
+            // HA's entity registry from light.adeo_zbek_2) - the id never
+            // changed on phones, so no app reconfiguration was needed.
             val entity = prefs.getString("flutter.ha_bedroom_light_entity_id", null)
                 ?.takeIf { it.isNotEmpty() } ?: "light.lexman_bulb"
             return HaConfig(base, token, entity)
@@ -150,18 +153,21 @@ class BedroomLightWidgetProvider : AppWidgetProvider() {
                 .apply()
             updateAll(context)
 
+            // The Zigbee (ZHA) light exposes no scene effects — express the
+            // moods with kelvin + brightness instead, which works on any
+            // light entity (Zigbee now, BLE legacy included).
             val success = when (mode) {
                 "off" -> callService(context, "turn_off", emptyMap())
                 "on" -> callService(context, "turn_on", emptyMap())
                 "night" -> callService(
                     context,
                     "turn_on",
-                    mapOf("effect" to "Night"),
+                    mapOf("kelvin" to 2700, "brightness_pct" to 8),
                 )
                 "day" -> callService(
                     context,
                     "turn_on",
-                    mapOf("effect" to "Daylight"),
+                    mapOf("kelvin" to 6500, "brightness_pct" to 100),
                 )
                 else -> false
             }
@@ -181,7 +187,7 @@ class BedroomLightWidgetProvider : AppWidgetProvider() {
         private fun callService(
             context: Context,
             service: String,
-            values: Map<String, String>,
+            values: Map<String, Any>,
         ): Boolean {
             return try {
                 val config = haConfig(context) ?: return false
@@ -232,9 +238,16 @@ class BedroomLightWidgetProvider : AppWidgetProvider() {
                 )
                 connection.disconnect()
                 if (json.optString("state") != "on") return "off"
-                when (json.optJSONObject("attributes")?.optString("effect")) {
-                    "Night" -> "night"
-                    "Daylight" -> "day"
+                val attrs = json.optJSONObject("attributes")
+                val brightness = attrs?.optInt("brightness", 255) ?: 255
+                val kelvin = attrs?.optInt("color_temp_kelvin") ?: 0
+                return when {
+                    // Zigbee moods: night = very dim + warm, day = full + cool.
+                    brightness <= 40 && kelvin in 1..3500 -> "night"
+                    brightness >= 225 && kelvin >= 5500 -> "day"
+                    // Legacy BLE integration scene effects.
+                    attrs?.optString("effect") == "Night" -> "night"
+                    attrs?.optString("effect") == "Daylight" -> "day"
                     else -> "on"
                 }
             } catch (_: Exception) {
